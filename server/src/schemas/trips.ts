@@ -1,19 +1,24 @@
 import { z } from "zod";
 import { CITIES } from "../services/trips.ts";
-import { dateTimeWithZone, idParam, int, intField, pageQuery } from "./common.ts";
+import { BASES } from "../db/schema.ts";
+import { checkPeriod, dateTimeWithZone, idParam, int, intField, pageQuery, periodQuery } from "./common.ts";
 
 const id = intField(int());
 const city = z.enum(CITIES);
 
 export const tripParam = z.object({ trip_id: idParam() });
 
-export const tripListQuery = z.object({
-  // 0 se ignora, como hoy.
-  vehicle_id: id.optional(),
-  driver_id: id.optional(),
-  status: z.enum(["open", "closed"]).optional(),
-  ...pageQuery,
-});
+export const tripListQuery = z
+  .object({
+    // 0 se ignora, como hoy.
+    vehicle_id: id.optional(),
+    driver_id: id.optional(),
+    status: z.enum(["open", "closed"]).optional(),
+    base: z.enum(BASES).optional(),
+    ...periodQuery,
+    ...pageQuery,
+  })
+  .superRefine(checkPeriod);
 
 export const tripCreate = z.strictObject({
   vehicle_id: id,

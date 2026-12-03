@@ -2,7 +2,8 @@ import { and, count, desc, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "../app.ts";
 import { FLEET_MANAGERS, requireRole, requireSession } from "../auth.ts";
-import { trips } from "../db/schema.ts";
+import { instantIn } from "../db/period.ts";
+import { trips, vehicles } from "../db/schema.ts";
 import { validate } from "../errors.ts";
 import { tripClose, tripCreate, tripListQuery, tripParam } from "../schemas/trips.ts";
 import { getDriverOr404 } from "../services/drivers.ts";
@@ -32,9 +33,14 @@ export function tripRoutes(): Hono<AppEnv> {
       query.driver_id ? eq(trips.driver_id, query.driver_id) : undefined,
       query.status === "open" ? isNull(trips.arrived_at) : undefined,
       query.status === "closed" ? isNotNull(trips.arrived_at) : undefined,
+      query.base ? eq(vehicles.base, query.base) : undefined,
+      // Los viajes que salieron en el periodo.
+      instantIn(trips.departed_at, query),
     ];
     const where = and(...conditions);
-    const total = db.select({ n: count() }).from(trips).where(where).get()?.n ?? 0;
+    const total =
+      db.select({ n: count() }).from(trips).innerJoin(vehicles, eq(vehicles.id, trips.vehicle_id)).where(where).get()
+        ?.n ?? 0;
     const rows = selectTrips(db)
       .where(where)
       .orderBy(desc(trips.departed_at), desc(trips.id))

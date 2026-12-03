@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { PRIORITIES, WORK_ORDER_STATUSES } from "../db/schema.ts";
+import { BASES, PRIORITIES, WORK_ORDER_STATUSES } from "../db/schema.ts";
 import { MoneyError, toCents } from "../money.ts";
-import { idParam, int, intField, pageQuery } from "./common.ts";
+import { checkPeriod, idParam, int, intField, pageQuery, periodQuery } from "./common.ts";
 
 const description = z.string().min(1).max(500);
 const priority = z.enum(PRIORITIES);
@@ -36,12 +36,16 @@ function amount(field: string) {
 
 export const orderParam = z.object({ order_id: idParam() });
 
-export const orderListQuery = z.object({
-  status: z.enum(WORK_ORDER_STATUSES).optional(),
-  // 0 se ignora, como hoy.
-  vehicle_id: id.optional(),
-  ...pageQuery,
-});
+export const orderListQuery = z
+  .object({
+    status: z.enum(WORK_ORDER_STATUSES).optional(),
+    // 0 se ignora, como hoy.
+    vehicle_id: id.optional(),
+    base: z.enum(BASES).optional(),
+    ...periodQuery,
+    ...pageQuery,
+  })
+  .superRefine(checkPeriod);
 
 export const workOrderCreate = z.strictObject({
   vehicle_id: id,
