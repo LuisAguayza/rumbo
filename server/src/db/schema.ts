@@ -1,4 +1,5 @@
 import {
+  blob,
   customType,
   index,
   integer,
@@ -293,5 +294,31 @@ export const trip_events = sqliteTable(
   (t) => [
     index("ix_trip_events_trip_id").on(t.trip_id),
     index("ix_trip_events_occurred_at").on(t.occurred_at),
+  ],
+);
+
+/**
+ * Un archivo subido a Rumbo: una foto del trabajo, la orden o la factura de un
+ * taller. Sin orden (`work_order_id` nulo), es uno que alguien subió para crear una
+ * orden con él, y solo lo ve quien lo subió. El contenido vive en la base.
+ */
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: integer("id").primaryKey(),
+    work_order_id: integer("work_order_id").references(() => work_orders.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    content_type: text("content_type").notNull(),
+    size_bytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    data: blob("data", { mode: "buffer" }).notNull(),
+    uploaded_by: integer("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    created_at: utcDateTime("created_at").notNull().$defaultFn(utcNow),
+  },
+  (t) => [
+    index("ix_attachments_work_order_id").on(t.work_order_id),
+    index("ix_attachments_uploaded_by").on(t.uploaded_by),
   ],
 );

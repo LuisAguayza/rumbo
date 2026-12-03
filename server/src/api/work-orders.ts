@@ -12,7 +12,9 @@ import {
   workOrderTransition,
   workOrderUpdate,
 } from "../schemas/work-orders.ts";
+import { attachmentsOfOrder, storeAttachment } from "../services/attachments.ts";
 import { getVehicleOr404 } from "../services/vehicles.ts";
+import { uploadLimit } from "./attachments.ts";
 import {
   getOrderOr404,
   loadOrderOut,
@@ -97,6 +99,20 @@ export function workOrderRoutes(): Hono<AppEnv> {
     const { db, user } = c.var;
     const order = getOrderOr404(db, c.req.valid("param").order_id, user);
     return c.json(loadOrderOut(db, order.id));
+  });
+
+  routes.get("/:order_id/attachments", requireSession, validate({ param: orderParam }), (c) => {
+    const { db, user } = c.var;
+    const order = getOrderOr404(db, c.req.valid("param").order_id, user);
+    return c.json(attachmentsOfOrder(db, order.id));
+  });
+
+  // Quien puede ver la orden puede subirle archivos, el mecánico también.
+  routes.post("/:order_id/attachments", requireSession, validate({ param: orderParam }), uploadLimit, async (c) => {
+    const { db, user } = c.var;
+    const order = getOrderOr404(db, c.req.valid("param").order_id, user);
+    const body = await c.req.parseBody();
+    return c.json(await storeAttachment(db, body.file, user, order.id), 201);
   });
 
   routes.patch("/:order_id", requireSession, validate({ param: orderParam, json: workOrderUpdate }), (c) => {
