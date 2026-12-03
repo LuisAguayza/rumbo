@@ -54,4 +54,20 @@ export const dateTimeWithZone = z.iso.datetime({ offset: true }).transform((valu
 /** Una fecha sin hora, `YYYY-MM-DD`. */
 export const isoDate = z.iso.date();
 
+/**
+ * `from` y `to` de las listas que se filtran por fecha: días de Ecuador,
+ * `YYYY-MM-DD`, los dos opcionales y los dos incluidos. Va con `checkPeriod`.
+ */
+export const periodQuery = {
+  from: z.iso.date({ error: "La fecha desde no es válida" }).optional(),
+  to: z.iso.date({ error: "La fecha hasta no es válida" }).optional(),
+};
+
+/** Para `.superRefine` de una query con `periodQuery`: `from` no puede pasar a `to`. */
+export function checkPeriod(query: { from?: string | undefined; to?: string | undefined }, ctx: z.RefinementCtx): void {
+  if (query.from && query.to && query.from > query.to) {
+    ctx.addIssue({ code: "custom", path: ["from"], message: "La fecha desde no puede ser posterior a la fecha hasta" });
+  }
+}
+
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number };
