@@ -67,6 +67,11 @@ try {
 
 console.log(`==> Rumbo en http://${path.basename(REPO)}.localhost:${web} (API en el puerto ${api})`);
 console.log(`==> Simulador: npm run simulate -- --url http://127.0.0.1:${api}`);
+// El token es el de flota@rumbo.ec, que siembra el seed (README, «Conectar un agente»).
+console.log(
+  `==> Agente: claude mcp add --transport http rumbo http://127.0.0.1:${api}/mcp ` +
+    `--header "Authorization: Bearer rumbo-dev-flota"`,
+);
 
 // Los dos con el mismo node, no con npm: en Windows npm es un .cmd que no se lanza
 // sin shell.
