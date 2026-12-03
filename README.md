@@ -117,15 +117,18 @@ el usuario dueño del token, con los permisos de su rol.
 puerto:
 
 ```sh
-claude mcp add --transport http rumbo http://127.0.0.1:8000/mcp \
-  --header "Authorization: Bearer rumbo-dev-flota"
+claude mcp add --transport http rumbo http://127.0.0.1:8000/mcp --header "Authorization: Bearer rumbo-dev-flota"
 ```
+
+**Si tu base es de antes del MCP,** no tiene los tokens y el agente recibe 401
+(`npm run dev` lo avisa). Detén `npm run dev`, corre `npm run seed`, que rehace los
+datos de prueba, y vuelve a arrancarlo.
 
 El seed deja un token fijo para cada usuario demo, como su contraseña:
 `rumbo-dev-admin`, `rumbo-dev-flota` y `rumbo-dev-taller`. Para otro usuario, crea uno:
 
 ```sh
-npm run token -- jorge.calle@rumbo.ec "Claude Code de Jorge"
+npm run token -- byron.guaman@rumbo.ec "Claude Code de Byron"
 ```
 
 El token se muestra una sola vez; en la base queda solo su SHA-256.
@@ -136,9 +139,9 @@ herramienta es lo único que tiene. `claude mcp add` registra el servidor solo p
 carpeta donde lo corres:
 
 ```sh
-mkdir ~/gerencia && cd ~/gerencia
-claude mcp add --transport http rumbo http://127.0.0.1:8000/mcp \
-  --header "Authorization: Bearer rumbo-dev-flota"
+mkdir ~/gerencia
+cd ~/gerencia
+claude mcp add --transport http rumbo http://127.0.0.1:8000/mcp --header "Authorization: Bearer rumbo-dev-flota"
 claude
 ```
 
@@ -167,8 +170,15 @@ Una por archivo en `server/src/mcp/tools/`, agregada a la lista de
 
 ### En producción
 
-La URL es `https://rumbo.167-233-243-251.sslip.io/mcp`. El token se crea en el
-servidor, con la base de producción: `npm run token -- <correo> "<para qué es>"`.
+La URL es `https://rumbo.167-233-243-251.sslip.io/mcp`. La base de producción no se
+vuelve a sembrar al desplegar: no tiene los tokens fijos de los usuarios demo. Cada
+token se crea en el servidor, con la base de producción y con el usuario `rumbo`:
+
+```sh
+ssh root@167.233.243.251 'cd /opt/rumbo/server && runuser -u rumbo -- env RUMBO_DATABASE_PATH=/var/lib/rumbo/rumbo.db node src/token.ts <correo> "<para qué es>"'
+```
+
+Sin `RUMBO_DATABASE_PATH`, el script crearía una base vacía al lado del código.
 
 ## Tests y lint
 
