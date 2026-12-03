@@ -1,7 +1,7 @@
 // Autenticación con sesiones del lado del servidor. El navegador solo recibe un
 // token opaco en una cookie httpOnly; la sesión vive en la tabla `sessions`.
 
-import { randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
@@ -9,8 +9,8 @@ import type { CookieOptions } from "hono/utils/cookie";
 import type { AppEnv } from "./app.ts";
 import { utcNow } from "./clock.ts";
 import { PRODUCTION_PASSWORD_COST, type Config, type PasswordCost } from "./config.ts";
-import type { Db } from "./db/index.ts";
-import { sessions, users, type Role } from "./db/schema.ts";
+import type { Db, Tx } from "./db/index.ts";
+import { api_tokens, sessions, users, type Role } from "./db/schema.ts";
 import { fail } from "./errors.ts";
 
 export const SESSION_COOKIE = "rumbo_session";
@@ -157,4 +157,44 @@ export function requireRole(...roles: Role[]): MiddlewareHandler<AppEnv> {
     if (!roles.includes(c.var.user.role)) fail(403, "No tiene permiso para esta acción");
     await next();
   };
+}
+
+// ---------------------------------------------------------------------------
+// Tokens personales, para el MCP
+
+// Los primeros caracteres del token se guardan para reconocerlo en una lista.
+const PREFIX_LENGTH = 12;
+
+export type ApiToken = typeof api_tokens.$inferSelect;
+
+/**
+ * El SHA-256 del token, en hex. Un token de 32 bytes al azar no se adivina como una
+ * contraseña: no hace falta scrypt, y cada petición al MCP lo calcula.
+ */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Crea un token para el usuario. Devuelve el token en claro: es la única vez que se
+ * ve. `token` fijo solo lo usa el seed, para los tokens de desarrollo.
+ */
+export function createApiToken(
+  db: Db | Tx,
+  userId: number,
+  name: string,
+  token = `rumbo_${randomBytes(32).toString("base64url")}`,
+): { token: string; row: ApiToken } {
+  const row = db
+    .insert(api_tokens)
+    .values({
+      user_id: userId,
+      name,
+      token_hash: hashToken(token),
+      prefix: token.slice(0, PREFIX_LENGTH),
+      created_at: utcNow(),
+    })
+    .returning()
+    .get();
+  return { token, row };
 }
