@@ -1,8 +1,10 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api } from '../api/client'
-import type { Page, WorkOrder, WorkOrderStatus } from '../api/types'
+import { useNavigate } from 'react-router'
+import { api, upload } from '../api/client'
+import type { Attachment, Page, WorkOrder, WorkOrderStatus } from '../api/types'
 import { useAuth, useCanManageFleet } from '../auth/context'
+import { FilePicker } from '../components/FilePicker'
 import { PageHeader } from '../components/PageHeader'
 import { PAGE_SIZE, Pagination } from '../components/Pagination'
 import { WorkOrderTable } from '../components/WorkOrderTable'
@@ -16,6 +18,13 @@ export function WorkOrdersPage() {
   const canManage = useCanManageFleet()
   const [status, setStatus] = useState<WorkOrderStatus | ''>('')
   const [page, setPage] = useState(1)
+  const navigate = useNavigate()
+
+  // Sube el papel primero y abre «Nueva orden» con él al lado, para llenarla viéndolo.
+  const fromFile = useMutation({
+    mutationFn: (file: File) => upload<Attachment>('/attachments', file),
+    onSuccess: (file) => navigate(`/ordenes/nueva?adjunto=${file.id}`),
+  })
 
   const orders = useQuery({
     queryKey: ['work-orders', 'list', status, page],
@@ -29,9 +38,14 @@ export function WorkOrdersPage() {
         title={hasRole('mechanic') ? 'Mis órdenes de trabajo' : 'Órdenes de trabajo'}
         actions={
           canManage && (
-            <LinkButton href="/ordenes/nueva" variant="primary">
-              Nueva orden
-            </LinkButton>
+            <>
+              <FilePicker onPick={(file) => fromFile.mutate(file)} loading={fromFile.isPending}>
+                Nueva orden desde un archivo
+              </FilePicker>
+              <LinkButton href="/ordenes/nueva" variant="primary">
+                Nueva orden
+              </LinkButton>
+            </>
           )
         }
       />
@@ -47,7 +61,7 @@ export function WorkOrdersPage() {
           options={statusOptions}
         />
       </div>
-      <ErrorMessage error={orders.error} />
+      <ErrorMessage error={fromFile.error ?? orders.error} />
       <WorkOrderTable orders={orders.data?.items} />
       <Pagination data={orders.data} onChange={setPage} />
     </div>
