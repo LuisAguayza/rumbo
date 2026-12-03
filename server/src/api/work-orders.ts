@@ -12,7 +12,7 @@ import {
   workOrderTransition,
   workOrderUpdate,
 } from "../schemas/work-orders.ts";
-import { attachmentsOfOrder, storeAttachment } from "../services/attachments.ts";
+import { attachmentsOfOrder, linkToOrder, storeAttachment } from "../services/attachments.ts";
 import { getVehicleOr404 } from "../services/vehicles.ts";
 import { uploadLimit } from "./attachments.ts";
 import {
@@ -78,7 +78,9 @@ export function workOrderRoutes(): Hono<AppEnv> {
   });
 
   routes.post("/", requireSession, requireRole(...FLEET_MANAGERS), validate({ json: workOrderCreate }), (c) => {
-    const data = c.req.valid("json");
+    const { labor_usd: laborCents, parts_usd: partsCents, attachment_ids: attachmentIds, ...data } =
+      c.req.valid("json");
+    const { user } = c.var;
     const order = c.var.db.transaction((tx) => {
       const vehicle = getVehicleOr404(tx, data.vehicle_id);
       if (vehicle.status === "retired") fail(409, "El vehículo está dado de baja");
@@ -87,9 +89,16 @@ export function workOrderRoutes(): Hono<AppEnv> {
       // El número sale dentro de la misma transacción que el INSERT.
       const created = tx
         .insert(work_orders)
-        .values({ number: nextNumber(tx), ...data })
+        .values({
+          number: nextNumber(tx),
+          ...data,
+          ...(laborCents === undefined ? {} : { labor_cents: laborCents }),
+          ...(partsCents === undefined ? {} : { parts_cents: partsCents }),
+        })
         .returning()
         .get();
+      // Si un archivo no está disponible, el 422 deshace también la orden.
+      linkToOrder(tx, attachmentIds, created.id, user);
       return loadOrderOut(tx, created.id);
     });
     return c.json(order, 201);

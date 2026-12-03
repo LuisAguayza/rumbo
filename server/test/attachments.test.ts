@@ -199,3 +199,67 @@ describe("deleting", () => {
     expect(db.select({ id: attachments.id }).from(attachments).all()).toEqual([]);
   });
 });
+
+describe("creating an order with its costs and files", () => {
+  test("links the uploaded files and saves the costs", async ({ db, app, client, login }) => {
+    login();
+    const vehicle = makeVehicle(db);
+    const photo = (await upload(app, client, "/api/attachments", JPEG)).body;
+    const res = await client.post("/api/work-orders", {
+      vehicle_id: vehicle.id,
+      description: "Cambio de aceite y filtros",
+      labor_usd: "45.50",
+      parts_usd: 82.5,
+      attachment_ids: [photo.id],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ labor_usd: "45.50", parts_usd: "82.50", total_usd: "128.00" });
+    const files = await client.get(`/api/work-orders/${res.body.id}/attachments`);
+    expect(files.body.map((f: { id: number }) => f.id)).toEqual([photo.id]);
+  });
+
+  test("without the new fields, it works as before", async ({ db, client, login }) => {
+    login();
+    const vehicle = makeVehicle(db);
+    const res = await client.post("/api/work-orders", { vehicle_id: vehicle.id, description: "Revisar frenos" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ labor_usd: "0.00", parts_usd: "0.00" });
+  });
+
+  test("rejects an amount with more than two decimals", async ({ db, client, login }) => {
+    login();
+    const vehicle = makeVehicle(db);
+    const res = await client.post("/api/work-orders", {
+      vehicle_id: vehicle.id,
+      description: "Revisar frenos",
+      labor_usd: "10.555",
+    });
+    expect(res.status).toBe(422);
+  });
+
+  test.for(["someone else's", "already linked", "missing"])(
+    "a file that is %s gives 422 and creates nothing",
+    async (kind, { db, app, client, config, login, makeUser }) => {
+      const ctx = { db, config, client };
+      const me = login();
+      const vehicle = makeVehicle(db);
+      let id = 999;
+      if (kind === "someone else's") {
+        switchTo(ctx, makeUser("otra@rumbo.ec", { role: "fleet_manager" }));
+        id = (await upload(app, client, "/api/attachments", JPEG)).body.id;
+        switchTo(ctx, me);
+      } else if (kind === "already linked") {
+        id = (await upload(app, client, "/api/attachments", JPEG)).body.id;
+        await client.post("/api/work-orders", { vehicle_id: vehicle.id, description: "Primera", attachment_ids: [id] });
+      }
+      const before = db.select({ id: work_orders.id }).from(work_orders).all().length;
+      const res = await client.post("/api/work-orders", {
+        vehicle_id: vehicle.id,
+        description: "Revisar frenos",
+        attachment_ids: [id],
+      });
+      expect(res).toMatchObject({ status: 422, body: { detail: "El archivo no está disponible" } });
+      expect(db.select({ id: work_orders.id }).from(work_orders).all()).toHaveLength(before);
+    },
+  );
+});
