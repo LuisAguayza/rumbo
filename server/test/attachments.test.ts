@@ -95,6 +95,17 @@ describe("uploads", () => {
     expect(res).toEqual({ status: 422, body: { detail: "Falta el archivo" } });
   });
 
+  test("a body that is not a form is a missing file, not a 500", async ({ db, client, login }) => {
+    login();
+    const order = makeOrder(db);
+    // Sin boundary, el multipart no se puede leer.
+    const opts = { headers: { "Content-Type": "multipart/form-data" }, body: "basura" };
+    for (const path of ["/api/attachments", `/api/work-orders/${order.id}/attachments`]) {
+      const res = await client.request("POST", path, opts);
+      expect({ status: res.status, body: res.body }).toEqual({ status: 422, body: { detail: "Falta el archivo" } });
+    }
+  });
+
   test("asks for a session", async ({ app, client }) => {
     const res = await upload(app, client, "/api/attachments", JPEG);
     expect(res.status).toBe(401);
@@ -107,6 +118,8 @@ describe("uploads", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Content-Disposition")).toContain("inline");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
   });
 
