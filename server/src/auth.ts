@@ -1,10 +1,14 @@
 // Autenticación con sesiones del lado del servidor. El navegador solo recibe un
 // token opaco en una cookie httpOnly; la sesión vive en la tabla `sessions`.
+//
+// El MCP (/mcp) no usa cookies: un agente entra con un token personal
+// (`Authorization: Bearer …`), que vive en la tabla `api_tokens`.
 
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
+import { HTTPException } from "hono/http-exception";
 import type { CookieOptions } from "hono/utils/cookie";
 import type { AppEnv } from "./app.ts";
 import { utcNow } from "./clock.ts";
@@ -162,6 +166,7 @@ export function requireRole(...roles: Role[]): MiddlewareHandler<AppEnv> {
 // ---------------------------------------------------------------------------
 // Tokens personales, para el MCP
 
+const INVALID_TOKEN = "Token no válido o revocado";
 // Los primeros caracteres del token se guardan para reconocerlo en una lista.
 const PREFIX_LENGTH = 12;
 
@@ -198,3 +203,34 @@ export function createApiToken(
     .get();
   return { token, row };
 }
+
+// 401 con WWW-Authenticate, como pide HTTP para Bearer. onError devuelve `res` tal cual.
+function invalidToken(): never {
+  throw new HTTPException(401, {
+    res: new Response(JSON.stringify({ detail: INVALID_TOKEN }), {
+      status: 401,
+      headers: { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" },
+    }),
+  });
+}
+
+/**
+ * Exige `Authorization: Bearer <token>` de un token vigente de un usuario activo.
+ * Deja el usuario en `c.var.user`, igual que requireSession: requireRole y las
+ * reglas por rol funcionan igual. Solo la usa /mcp; la API REST sigue con la cookie.
+ */
+export const requireToken: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const { db } = c.var;
+  const match = /^Bearer\s+(\S+)$/i.exec((c.req.header("Authorization") ?? "").trim());
+  if (!match) invalidToken();
+  const found = db
+    .select({ id: api_tokens.id, user: users })
+    .from(api_tokens)
+    .innerJoin(users, eq(users.id, api_tokens.user_id))
+    .where(and(eq(api_tokens.token_hash, hashToken(match[1] as string)), isNull(api_tokens.revoked_at)))
+    .get();
+  if (!found || !found.user.active) invalidToken();
+  db.update(api_tokens).set({ last_used_at: utcNow() }).where(eq(api_tokens.id, found.id)).run();
+  c.set("user", found.user);
+  await next();
+};

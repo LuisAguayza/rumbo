@@ -1,20 +1,101 @@
-// Los tokens personales del MCP: cómo se guardan, npm run token y los del seed.
+// El servidor MCP: los tokens personales y los roles.
 
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { eq } from "drizzle-orm";
+import type { Hono } from "hono";
 import { describe, expect } from "vitest";
-import { createApiToken, hashToken } from "../src/auth.ts";
+import { createApiToken, createSession, hashToken, SESSION_COOKIE } from "../src/auth.ts";
+import { utcNow } from "../src/clock.ts";
 import { api_tokens, users } from "../src/db/schema.ts";
+import { forbidden } from "../src/mcp/server.ts";
 import { DEV_TOKENS } from "../src/seed.ts";
-import { dropDb, seededDb, test } from "./helpers.ts";
+import { dropDb, seededDb, test, type User } from "./helpers.ts";
+
+const MCP_URL = "http://testserver/mcp";
+
+function tokenFor(db: Parameters<typeof createApiToken>[0], user: User): string {
+  return createApiToken(db, user.id, "Tests").token;
+}
+
+/** Un POST de JSON-RPC a /mcp, a mano, para ver el código HTTP. */
+function rawPost(app: Hono<any>, headers: Record<string, string>) {
+  return app.request(MCP_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+}
 
 describe("authentication", () => {
+  test("without a token answers 401 with WWW-Authenticate", async ({ app }) => {
+    const res = await rawPost(app, {});
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe("Bearer");
+    expect(await res.json()).toEqual({ detail: "Token no válido o revocado" });
+  });
+
+  test("an unknown token answers 401", async ({ app }) => {
+    const res = await rawPost(app, { Authorization: "Bearer rumbo_inventado" });
+    expect(res.status).toBe(401);
+  });
+
+  test("a revoked token answers 401", async ({ app, db, makeUser }) => {
+    const user = makeUser();
+    const { token, row } = createApiToken(db, user.id, "Tests");
+    db.update(api_tokens).set({ revoked_at: utcNow() }).where(eq(api_tokens.id, row.id)).run();
+    expect((await rawPost(app, { Authorization: `Bearer ${token}` })).status).toBe(401);
+  });
+
+  test("the token of an inactive user answers 401", async ({ app, db, makeUser }) => {
+    const token = tokenFor(db, makeUser("ana@rumbo.ec", { active: false }));
+    expect((await rawPost(app, { Authorization: `Bearer ${token}` })).status).toBe(401);
+  });
+
+  test("the session cookie does not open /mcp", async ({ app, db, config, makeUser }) => {
+    const session = createSession(db, makeUser().id, config);
+    const res = await rawPost(app, { Cookie: `${SESSION_COOKIE}=${session.token}` });
+    expect(res.status).toBe(401);
+  });
+
+  test("a token does not open the REST API", async ({ app, db, makeUser }) => {
+    const token = tokenFor(db, makeUser());
+    const res = await app.request("http://testserver/api/vehicles", { headers: { Authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(401);
+  });
+
+  test("using a token sets last_used_at", async ({ app, db, makeUser }) => {
+    const { token, row } = createApiToken(db, makeUser().id, "Tests");
+    expect(row.last_used_at).toBeNull();
+    await rawPost(app, { Authorization: `Bearer ${token}` });
+    const used = db.select().from(api_tokens).where(eq(api_tokens.id, row.id)).get();
+    expect(used?.last_used_at).toBeInstanceOf(Date);
+  });
+
   test("only the SHA-256 of the token is stored", ({ db, makeUser }) => {
     const { token, row } = createApiToken(db, makeUser().id, "Tests");
     expect(token).toMatch(/^rumbo_[\w-]{43}$/);
     expect(row.token_hash).toBe(hashToken(token));
     expect(row.prefix).toBe(token.slice(0, 12));
+  });
+
+  test("bare 127.0.0.1 is not redirected for /mcp", async ({ app }) => {
+    const res = await app.request("http://127.0.0.1:8000/mcp", {
+      method: "POST",
+      headers: { Host: "127.0.0.1:8000" },
+    });
+    expect(res.status).toBe(401); // llegó a /mcp: no es un 307
+  });
+});
+
+describe("tools", () => {
+  test("forbidden() follows the REST roles", ({ makeUser }) => {
+    const mechanic = makeUser("luis@rumbo.ec", { role: "mechanic" });
+    expect(forbidden(mechanic, ["admin", "fleet_manager"])).toEqual({
+      content: [{ type: "text", text: "No tiene permiso para esta acción" }],
+      isError: true,
+    });
+    expect(forbidden(mechanic, ["mechanic"])).toBeNull();
   });
 });
 
