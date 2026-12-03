@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import type { Attachment, MaintenancePlan, Mechanic, Page, Priority, Vehicle, WorkOrder } from '../api/types'
 import { useBreadcrumbs } from '../components/useBreadcrumbs'
 import { FormPage } from '../components/FormPage'
-import { Button, Card, ErrorMessage, Input, Muted, Select } from '../components/ui'
+import { Button, Card, ErrorMessage, Input, Link, Muted, Select } from '../components/ui'
 import { priorityLabels, toOptions } from '../lib/labels'
 import { attachmentUrl } from '../lib/attachments'
 import { readOrderDraft } from '../lib/orderDraft'
@@ -46,6 +46,15 @@ export function WorkOrderFormPage() {
     queryFn: () => api<Attachment>(`/attachments/${draft.attachmentId}`),
     enabled: draft.attachmentId !== '',
   })
+  // Si el archivo ya es de una orden (se volvió atrás o se recargó después de guardar),
+  // se muestra cuál y no se vuelve a mandar: la API lo rechazaría.
+  const linkedOrderId = attachment.data?.work_order_id ?? null
+  const linkedOrder = useQuery({
+    queryKey: ['work-orders', linkedOrderId],
+    queryFn: () => api<WorkOrder>(`/work-orders/${linkedOrderId}`),
+    enabled: linkedOrderId !== null,
+  })
+  const attachmentToLink = attachment.data && linkedOrderId === null ? [attachment.data.id] : []
   const mechanics = useQuery({
     queryKey: ['work-orders', 'mechanics'],
     queryFn: () => api<Mechanic[]>('/work-orders/mechanics'),
@@ -63,7 +72,7 @@ export function WorkOrderFormPage() {
           assignee_id: assigneeId ? Number(assigneeId) : null,
           ...(labor ? { labor_usd: labor } : {}),
           ...(parts ? { parts_usd: parts } : {}),
-          attachment_ids: attachment.data ? [attachment.data.id] : [],
+          attachment_ids: attachmentToLink,
         },
       }),
     onSuccess: (order) => {
@@ -72,12 +81,13 @@ export function WorkOrderFormPage() {
     },
   })
 
-  // Si se llegó desde la ficha de un vehículo, se vuelve a ella.
-  const fromVehicle = searchParams.get('vehiculo')
-  const fromPlate = vehicles.data?.items.find((v) => String(v.id) === fromVehicle)?.plate
-  const back = fromVehicle
-    ? { href: `/vehiculos/${fromVehicle}/ordenes`, label: fromPlate ?? 'Vehículo' }
-    : { href: '/ordenes', label: 'Órdenes de trabajo' }
+  // Si se llegó desde la ficha de un vehículo, se vuelve a ella. Si se abrió desde un
+  // archivo, o el vehículo de la URL no existe, se vuelve a la lista de órdenes.
+  const fromPlate = vehicles.data?.items.find((v) => String(v.id) === shownVehicleId)?.plate
+  const back =
+    shownVehicleId && !draft.attachmentId
+      ? { href: `/vehiculos/${shownVehicleId}/ordenes`, label: fromPlate ?? 'Vehículo' }
+      : { href: '/ordenes', label: 'Órdenes de trabajo' }
 
   function choosePlan(id: string) {
     setPlanId(id)
@@ -94,7 +104,11 @@ export function WorkOrderFormPage() {
     <FormPage
       back={back}
       title="Nueva orden de trabajo"
-      aside={draft.attachmentId ? <AttachmentPreview attachment={attachment.data} error={attachment.error} /> : undefined}
+      aside={
+        draft.attachmentId ? (
+          <AttachmentPreview attachment={attachment.data} error={attachment.error} order={linkedOrder.data} />
+        ) : undefined
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <ErrorMessage error={save.error} />
@@ -169,7 +183,8 @@ export function WorkOrderFormPage() {
           <Button type="button" variant="secondary" onClick={() => navigate(-1)}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" loading={save.isPending}>
+          {/* Mientras llega el archivo no se guarda: la orden quedaría sin su foto. */}
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={attachment.isLoading}>
             Abrir orden
           </Button>
         </div>
@@ -179,7 +194,15 @@ export function WorkOrderFormPage() {
 }
 
 /** El archivo del que sale la orden, a la vista mientras se llena el formulario. */
-function AttachmentPreview({ attachment, error }: { attachment?: Attachment; error: unknown }) {
+function AttachmentPreview({
+  attachment,
+  error,
+  order,
+}: {
+  attachment?: Attachment
+  error: unknown
+  order?: WorkOrder
+}) {
   return (
     <Card title="Archivo">
       <ErrorMessage error={error} />
@@ -193,9 +216,16 @@ function AttachmentPreview({ attachment, error }: { attachment?: Attachment; err
             <img src={attachmentUrl(attachment.id)} alt={attachment.filename} className="w-full rounded" />
           </a>
         ))}
-      {attachment && (
+      {attachment && attachment.work_order_id === null && (
         <p className="mt-2 text-sm">
           <Muted>Queda guardado con la orden.</Muted>
+        </p>
+      )}
+      {attachment && attachment.work_order_id !== null && (
+        <p className="mt-2 text-sm">
+          Este archivo ya es de la orden{' '}
+          <Link href={`/ordenes/${attachment.work_order_id}`}>{order?.code ?? `#${attachment.work_order_id}`}</Link>.
+          La orden nueva se abre sin él.
         </p>
       )}
     </Card>
