@@ -1,7 +1,10 @@
-// El servidor MCP: los tokens personales y los roles.
+// El servidor MCP: los tokens, los roles y las herramientas, con un cliente del SDK
+// que habla con la app sin red.
 
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { describe, expect } from "vitest";
@@ -10,9 +13,20 @@ import { utcNow } from "../src/clock.ts";
 import { api_tokens, users } from "../src/db/schema.ts";
 import { forbidden } from "../src/mcp/server.ts";
 import { DEV_TOKENS } from "../src/seed.ts";
-import { dropDb, seededDb, test, type User } from "./helpers.ts";
+import { dropDb, makeVehicle, seededDb, test, type User } from "./helpers.ts";
 
 const MCP_URL = "http://testserver/mcp";
+
+/** Un cliente MCP conectado a la app con ese token. */
+async function connect(app: Hono<any>, token: string): Promise<Client> {
+  const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
+    fetch: async (url, init) => app.request(String(url), init),
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const client = new Client({ name: "tests", version: "1.0.0" });
+  await client.connect(transport);
+  return client;
+}
 
 function tokenFor(db: Parameters<typeof createApiToken>[0], user: User): string {
   return createApiToken(db, user.id, "Tests").token;
@@ -89,6 +103,44 @@ describe("authentication", () => {
 });
 
 describe("tools", () => {
+  test("lists search_vehicles", async ({ app, db, makeUser }) => {
+    const client = await connect(app, tokenFor(db, makeUser()));
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toContain("search_vehicles");
+  });
+
+  // La garantía de que el MCP solo lee: si alguien agrega una herramienta que no se
+  // declara de solo lectura, este test falla.
+  test("every tool is read-only", async ({ app, db, makeUser }) => {
+    const client = await connect(app, tokenFor(db, makeUser()));
+    const { tools } = await client.listTools();
+    const notReadOnly = tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name);
+    expect(notReadOnly).toEqual([]);
+  });
+
+  test("search_vehicles answers what GET /api/vehicles answers", async ({ app, db, client, login }) => {
+    makeVehicle(db, { plate: "ABC-1234", base: "Cuenca" });
+    makeVehicle(db, { plate: "GBC-2345", base: "Guayaquil" });
+    makeVehicle(db, { plate: "ACD-3456", base: "Cuenca", status: "in_shop" });
+    const user = login();
+    const rest = await client.get("/api/vehicles", { query: { base: "Cuenca" } });
+
+    const mcp = await connect(app, tokenFor(db, user));
+    const result = await mcp.callTool({ name: "search_vehicles", arguments: { base: "Cuenca" } });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual(rest.body);
+    const [content] = result.content as { type: string; text: string }[];
+    expect(JSON.parse(content?.text ?? "")).toEqual(rest.body);
+  });
+
+  test("a mechanic's token works with the mechanic's role", async ({ app, db, makeUser }) => {
+    makeVehicle(db);
+    const mechanic = makeUser("luis@rumbo.ec", { role: "mechanic" });
+    const mcp = await connect(app, tokenFor(db, mechanic));
+    const result = await mcp.callTool({ name: "search_vehicles", arguments: {} });
+    expect(result.structuredContent).toMatchObject({ total: 1 });
+  });
+
   test("forbidden() follows the REST roles", ({ makeUser }) => {
     const mechanic = makeUser("luis@rumbo.ec", { role: "mechanic" });
     expect(forbidden(mechanic, ["admin", "fleet_manager"])).toEqual({
