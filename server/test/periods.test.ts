@@ -3,7 +3,7 @@
 
 import { expect } from "vitest";
 import type { Db } from "../src/db/index.ts";
-import { trips, work_orders } from "../src/db/schema.ts";
+import { maintenance_records, trips, work_orders } from "../src/db/schema.ts";
 import { makeDriver, makeVehicle, test, type Client, type TestResponse, type Vehicle } from "./helpers.ts";
 
 type NewWorkOrder = typeof work_orders.$inferInsert;
@@ -31,6 +31,21 @@ function addTrip(db: Db, vehicle: Vehicle, driverId: number, departedAt: Date) {
       arrived_at: null,
       start_km: 1000,
       end_km: null,
+    })
+    .returning()
+    .get();
+}
+
+function addRecord(db: Db, vehicle: Vehicle, performedOn: string, kind: "oil" | "brakes" = "oil") {
+  return db
+    .insert(maintenance_records)
+    .values({
+      vehicle_id: vehicle.id,
+      kind,
+      performed_on: performedOn,
+      odometer_km: 90_000,
+      shop: "Taller interno",
+      cost_cents: 12_550,
     })
     .returning()
     .get();
@@ -179,4 +194,53 @@ test("trips are filtered by the Ecuador day they departed, and by base", async (
   expect(await idsOf(client, "/api/trips?from=2026-11-30&base=Guayaquil")).toEqual([monday.id]);
   expect422(await client.get("/api/trips?from=2026-12-02&to=2026-12-01"), "from",
     "La fecha desde no puede ser posterior a la fecha hasta");
+});
+
+// ---------------------------------------------------------------------------
+// Registros de mantenimiento de toda la flota
+
+test("fleet records filter by date, vehicle, kind and base, with the plate", async ({ db, client, login }) => {
+  login();
+  const cuenca = makeVehicle(db);
+  const guayaquil = makeVehicle(db, { plate: "GBA-1001", base: "Guayaquil" });
+  const before = addRecord(db, cuenca, "2026-11-23");
+  const first = addRecord(db, cuenca, "2026-11-24", "brakes");
+  const last = addRecord(db, guayaquil, "2026-11-30");
+  addRecord(db, guayaquil, "2026-12-01");
+
+  const week = "from=2026-11-24&to=2026-11-30";
+  expect(await idsOf(client, `/api/maintenance/records?${week}`)).toEqual([first.id, last.id]);
+  expect(await idsOf(client, `/api/maintenance/records?${week}&kind=brakes`)).toEqual([first.id]);
+  expect(await idsOf(client, `/api/maintenance/records?${week}&base=Guayaquil`)).toEqual([last.id]);
+  expect(await idsOf(client, `/api/maintenance/records?vehicle_id=${cuenca.id}`)).toEqual([before.id, first.id]);
+
+  const res = await client.get(`/api/maintenance/records?${week}`);
+  expect(res.body.items[0]).toMatchObject({
+    id: last.id,
+    plate: "GBA-1001",
+    performed_on: "2026-11-30",
+    cost_usd: "125.50",
+    kind_label: expect.any(String),
+  });
+});
+
+test("fleet records come newest first, paginated", async ({ db, client, login }) => {
+  login();
+  const truck = makeVehicle(db);
+  const days = ["2026-11-20", "2026-11-22", "2026-11-21", "2026-11-22"];
+  const made = days.map((day) => addRecord(db, truck, day));
+
+  const page1 = await client.get("/api/maintenance/records?page_size=3");
+  expect(page1.body).toMatchObject({ total: 4, page: 1, page_size: 3 });
+  // El mismo día, el de id mayor primero.
+  expect(page1.body.items.map((r: { id: number }) => r.id)).toEqual([made[3]!.id, made[1]!.id, made[2]!.id]);
+  const page2 = await client.get("/api/maintenance/records?page_size=3&page=2");
+  expect(page2.body.items.map((r: { id: number }) => r.id)).toEqual([made[0]!.id]);
+});
+
+test("fleet records need a session and validate their filters", async ({ client, login }) => {
+  expect((await client.get("/api/maintenance/records")).status).toBe(401);
+  login();
+  expect422(await client.get("/api/maintenance/records?from=ayer"), "from", "La fecha desde no es válida");
+  expect((await client.get("/api/maintenance/records?kind=pintura")).status).toBe(422);
 });
