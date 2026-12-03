@@ -11,7 +11,7 @@ import { createMcpServer } from "../mcp/server.ts";
  */
 export function mcpRoutes(): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
-  routes.all("/", requireToken, async (c) => {
+  routes.post("/", requireToken, async (c) => {
     const server = createMcpServer({ db: c.var.db, user: c.var.user });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -24,5 +24,15 @@ export function mcpRoutes(): Hono<AppEnv> {
       await server.close();
     }
   });
+  // Sin sesiones no hay stream que abrir (GET) ni sesión que cerrar (DELETE). Con un
+  // 405 el cliente deja de pedirlo; si se le abriera y cerrara el stream, volvería a
+  // pedirlo cada segundo, y cada vez marcaría el token como usado.
+  routes.on(["GET", "DELETE"], "/", (c) =>
+    c.json(
+      { jsonrpc: "2.0", error: { code: -32000, message: "Método no permitido" }, id: null },
+      405,
+      { Allow: "POST" },
+    ),
+  );
   return routes;
 }

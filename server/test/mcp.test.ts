@@ -100,6 +100,17 @@ describe("authentication", () => {
     });
     expect(res.status).toBe(401); // llegó a /mcp: no es un 307
   });
+
+  // Sin sesiones no hay stream: con un 405 el cliente deja de pedirlo. Si se le
+  // abriera y cerrara, volvería a pedirlo cada segundo y escribiría en la base.
+  test.for(["GET", "DELETE"])("%s answers 405 and does not touch the token", async (method, { app, db, makeUser }) => {
+    const { token, row } = createApiToken(db, makeUser().id, "Tests");
+    const res = await app.request(MCP_URL, { method, headers: { Authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Allow")).toBe("POST");
+    const used = db.select().from(api_tokens).where(eq(api_tokens.id, row.id)).get();
+    expect(used?.last_used_at).toBeNull();
+  });
 });
 
 describe("tools", () => {
