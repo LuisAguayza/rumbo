@@ -5,6 +5,8 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { assignmentRoutes } from "./api/assignments.ts";
 import { authRoutes } from "./api/auth.ts";
 import { dashboardRoutes } from "./api/dashboard.ts";
+import { fleetRoutes } from "./api/fleet.ts";
+import { incidentRoutes } from "./api/incidents.ts";
 import { driverRoutes } from "./api/drivers.ts";
 import { HEARTBEAT_MS, liveRoutes } from "./api/live.ts";
 import { maintenanceRoutes } from "./api/maintenance.ts";
@@ -83,6 +85,8 @@ export function createApp(db: Db, options: AppOptions = {}): Hono<AppEnv> {
   app.route("/api/work-orders", workOrderRoutes());
   app.route("/api/trips", tripRoutes());
   app.route("/api/dashboard", dashboardRoutes());
+  app.route("/api/fleet", fleetRoutes());
+  app.route("/api/incidents", incidentRoutes());
   app.route("/api/telemetry", telemetryRoutes());
   app.route("/api/live", liveRoutes({ heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS }));
   // El MCP: los agentes entran con un token personal, no con la cookie.

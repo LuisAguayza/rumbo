@@ -10,7 +10,7 @@ import { and, count, eq, max, ne } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { localToday, utcNow } from "../clock.ts";
 import type { Db, Tx } from "../db/index.ts";
-import { users, vehicles, work_orders, type Role, type WorkOrderStatus } from "../db/schema.ts";
+import { maintenance_plans, users, vehicles, work_orders, type Priority, type Role, type WorkOrderStatus } from "../db/schema.ts";
 import { fail } from "../errors.ts";
 import { fromCents } from "../money.ts";
 import { getPlanOr404, registerRecord } from "./maintenance.ts";
@@ -54,6 +54,42 @@ export function nextNumber(tx: Db | Tx): number {
 /** `OT-0001`; con 10000 o más, sin recortar. */
 export function orderCode(number: number): string {
   return `OT-${String(number).padStart(4, "0")}`;
+}
+
+export function checkAssignee(tx: Tx, assigneeId: number | null | undefined): void {
+  if (assigneeId === null || assigneeId === undefined) return;
+  const assignee = tx.select().from(users).where(eq(users.id, assigneeId)).get();
+  if (!assignee || assignee.role !== "mechanic" || !assignee.active) {
+    fail(422, "La orden se asigna a un mecánico activo");
+  }
+}
+
+export function checkPlan(tx: Tx, planId: number | null | undefined, vehicleId: number): void {
+  if (planId === null || planId === undefined) return;
+  const plan = tx.select().from(maintenance_plans).where(eq(maintenance_plans.id, planId)).get();
+  if (!plan || plan.vehicle_id !== vehicleId) fail(422, "El plan no corresponde a este vehículo");
+}
+
+export type OrderFields = {
+  vehicle_id: number;
+  plan_id: number | null;
+  description: string;
+  priority: Priority;
+  assignee_id: number | null;
+};
+
+/** Abre una orden: el vehículo no puede estar dado de baja, el mecánico y el plan se comprueban. */
+export function createOrder(tx: Tx, data: OrderFields): WorkOrder {
+  const vehicle = getVehicleOr404(tx, data.vehicle_id);
+  if (vehicle.status === "retired") fail(409, "El vehículo está dado de baja");
+  checkAssignee(tx, data.assignee_id);
+  checkPlan(tx, data.plan_id, vehicle.id);
+  // El número sale dentro de la misma transacción que el INSERT.
+  return tx
+    .insert(work_orders)
+    .values({ number: nextNumber(tx), ...data })
+    .returning()
+    .get();
 }
 
 type Actor = { role: Role };

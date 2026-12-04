@@ -1,9 +1,10 @@
-import { Sidebar, useSidebar } from '@cloudflare/kumo'
+import { Sidebar, cn, useSidebar } from '@cloudflare/kumo'
 import { ListIcon, SignOutIcon } from '@phosphor-icons/react'
 import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../auth/context'
 import { roleLabels } from '../lib/labels'
+import { useNavCounts } from '../lib/queries'
 import { BreadcrumbsProvider, TopbarBreadcrumbs } from './Breadcrumbs'
 import { adminItem, isActive, navGroups, type NavItem } from './nav'
 import { Button } from './ui'
@@ -90,19 +91,33 @@ export function Layout() {
 
 function NavMenu({ items }: { items: NavItem[] }) {
   const { pathname } = useLocation()
+  const counts = useNavCounts()
   return (
     <Sidebar.Menu>
-      {items.map((item) => (
-        <Sidebar.MenuButton
-          key={item.to}
-          href={item.to}
-          icon={item.icon}
-          tooltip={item.label}
-          active={isActive(item, pathname)}
-        >
-          {item.label}
-        </Sidebar.MenuButton>
-      ))}
+      {items.map((item) => {
+        const count = item.badge && counts ? counts[item.badge.count] : 0
+        return (
+          <Sidebar.MenuButton
+            key={item.to}
+            href={item.to}
+            icon={item.icon}
+            tooltip={item.label}
+            active={isActive(item, pathname)}
+          >
+            {item.label}
+            {count > 0 && (
+              <span
+                className={cn(
+                  'ml-auto rounded-full px-1.5 text-xs leading-5 font-medium group-data-[state=collapsed]/sidebar:hidden',
+                  item.badge?.alert ? 'bg-kumo-danger-tint text-kumo-danger' : 'bg-kumo-fill text-kumo-subtle',
+                )}
+              >
+                {count}
+              </span>
+            )}
+          </Sidebar.MenuButton>
+        )
+      })}
     </Sidebar.Menu>
   )
 }

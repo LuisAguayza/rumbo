@@ -6,6 +6,7 @@ import { useAuth, useCanManageFleet } from '../auth/context'
 import { PageHeader } from '../components/PageHeader'
 import { PAGE_SIZE, Pagination } from '../components/Pagination'
 import { WorkOrderTable } from '../components/WorkOrderTable'
+import { WORK_ORDER_SORTS, apiSort } from '../lib/sort'
 import { ErrorMessage, LinkButton, Select } from '../components/ui'
 import { toOptions, workOrderStatusLabels } from '../lib/labels'
 
@@ -16,16 +17,21 @@ export function WorkOrdersPage() {
   const canManage = useCanManageFleet()
   const [status, setStatus] = useState<WorkOrderStatus | ''>('')
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('')
 
   const orders = useQuery({
-    queryKey: ['work-orders', 'list', status, page],
-    queryFn: () => api<Page<WorkOrder>>('/work-orders', { params: { status, page, page_size: PAGE_SIZE } }),
+    queryKey: ['work-orders', 'list', status, sort, page],
+    queryFn: () =>
+      api<Page<WorkOrder>>('/work-orders', {
+        params: { status, ...apiSort(sort, WORK_ORDER_SORTS), page, page_size: PAGE_SIZE },
+      }),
     placeholderData: keepPreviousData,
   })
 
   return (
     <div>
       <PageHeader
+        icon="orden-de-trabajo"
         title={hasRole('mechanic') ? 'Mis órdenes de trabajo' : 'Órdenes de trabajo'}
         actions={
           canManage && (
@@ -48,7 +54,14 @@ export function WorkOrdersPage() {
         />
       </div>
       <ErrorMessage error={orders.error} />
-      <WorkOrderTable orders={orders.data?.items} />
+      <WorkOrderTable
+        orders={orders.data?.items}
+        sort={sort}
+        onSort={(value) => {
+          setSort(value)
+          setPage(1)
+        }}
+      />
       <Pagination data={orders.data} onChange={setPage} />
     </div>
   )

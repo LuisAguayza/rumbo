@@ -3,13 +3,21 @@
 Gestión de flota de **Transportes Rumbo Austral**, para nuestras sedes de Cuenca
 y Guayaquil:
 
-- **Tablero:** estado de la flota, mantenimientos por atender y vehículos sin conductor.
-- **Vehículos:** ficha con kilometraje, mantenimiento, conductores, órdenes y viajes.
-- **Mantenimiento:** planes por kilometraje o por tiempo y su historial.
+- **Hoy:** el estado de la flota, lo que hay que decidir, los servicios más
+  atrasados, lo que está en el taller y en ruta.
 - **Órdenes de trabajo:** el trabajo del taller, de abierta a completada.
-- **Conductores:** licencias y asignación a vehículos.
-- **Viajes:** salidas y llegadas entre ciudades.
+- **Incidentes:** lo que se rompe o detiene a un vehículo, en la vía o en la base,
+  y qué se hace con él: abrir una orden, sumarlo a una abierta o cerrarlo.
+- **Mantenimiento:** los servicios de toda la flota, agrupados por estado, vehículo o servicio; planes por kilometraje o por tiempo y su historial.
+- **Vehículos:** la flota en tarjetas o en tabla, con su estado y su peor servicio;
+  la ficha con su desgaste, su historia, conductores, órdenes y viajes.
+- **En vivo:** los camiones en ruta, y el panel de cada uno.
+- **Viajes** y **Conductores:** salidas y llegadas con cliente, carga y peso, cada viaje se abre en su fila; licencias y asignaciones.
 - **Usuarios:** administrador, jefe de flota y mecánico, cada uno con sus permisos.
+
+El estado de un vehículo (operativo, en ruta, en taller, detenido) no se guarda: se
+deduce de su estado, sus órdenes, su viaje y sus incidentes (`server/src/services/fleet.ts`).
+Los incidentes son eventos `incident` de `trip_events`.
 
 Tecnología:
 

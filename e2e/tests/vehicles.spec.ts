@@ -28,7 +28,7 @@ test("creates a vehicle after fixing a validation error", async ({ page, fleet }
   fleet.track("vehicle", Number(page.url().split("/").pop()));
   await expect(page.getByRole("heading", { name: plate })).toBeVisible();
   await expect(page.getByText(`Hino ${model}`).first()).toBeVisible();
-  await expect(page.getByText("Furgoneta")).toBeVisible();
+  await expect(page.getByText(/Furgoneta · Guayaquil/)).toBeVisible();
   await expect(page.getByText("1.500 km").first()).toBeVisible();
   // «Aplicar los planes por defecto» viene marcado.
   await page.getByRole("tab", { name: "Mantenimiento" }).click();
@@ -38,7 +38,8 @@ test("creates a vehicle after fixing a validation error", async ({ page, fleet }
 test("searches a vehicle and opens its detail", async ({ page, fleet }) => {
   const vehicle = await fleet.vehicle();
   await login(page, "fleet");
-  await page.goto("/vehiculos");
+  // En la vista de tabla, para contar filas.
+  await page.goto("/vehiculos?vista=tabla");
 
   await page.getByRole("searchbox", { name: "Buscar vehículo" }).fill(vehicle.model);
   await expect(page).toHaveURL(/q=/);
@@ -94,6 +95,24 @@ test("shows the maintenance plans and registers a service", async ({ page, fleet
   await expect(row).toContainText("Frenos");
   await expect(row).toContainText("10.500 km");
   await expect(row).toContainText("120,50");
-  await expect(row).toContainText(/\d{2}\/\d{2}\/\d{4}/);
+  await expect(row).toContainText(/\d{2} [a-z]{3} \d{4}/);
   await expect(page.getByRole("heading", { name: "Registrar mantenimiento: Frenos" })).toHaveCount(0);
+});
+
+test("shows the fleet as cards by base and filters by state", async ({ page, fleet }) => {
+  const vehicle = await fleet.vehicle({ base: "Guayaquil" });
+  await login(page, "fleet");
+  await page.goto("/vehiculos");
+
+  await expect(page.getByRole("region", { name: "Cuenca" })).toBeVisible();
+  const tile = page.getByRole("region", { name: "Guayaquil" }).getByRole("link", { name: new RegExp(vehicle.plate) });
+  await expect(tile).toContainText(vehicle.model);
+
+  await page.getByRole("tab", { name: /Detenidos/ }).click();
+  await expect(page).toHaveURL(/estado=stopped/);
+  await expect(page.getByRole("link", { name: new RegExp(vehicle.plate) })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Tabla" }).click();
+  await expect(page).toHaveURL(/vista=tabla/);
+  await expect(page.getByRole("columnheader", { name: "Peor servicio" })).toBeVisible();
 });

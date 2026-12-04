@@ -117,6 +117,170 @@ export type Dashboard = {
   }
   vehicles_by_status?: Partial<Record<VehicleStatus, number>>
   vehicles_without_driver?: Pick<Vehicle, 'id' | 'plate' | 'make' | 'model' | 'base'>[]
+  // «Hoy». El mecánico recibe solo most_overdue e in_shop.
+  most_overdue: { total: number; items: { vehicle: VehicleRef; service: ServiceView; work_order: FleetOrder | null }[] }
+  in_shop: { vehicle: VehicleRef; work_order: FleetOrder | null; days: number | null; overdue_services: string[] }[]
+  fleet?: { total: number; by_state: Record<Exclude<FleetState, 'retired'>, number>; available: number }
+  overdue?: { plans: number; vehicles: number; top_kinds: { label: string; count: number }[] }
+  orders?: { open: number; average_days: number | null; unassigned: { id: number; code: string }[] }
+  spend?: { month: string; usd: string; previous_month: string; previous_usd: string }
+  to_decide?: {
+    incidents: (FleetIncident & { code: string; vehicle: VehicleRef; worst_service: ServiceView | null })[]
+    licenses: {
+      driver_id: number
+      name: string
+      license_type: string
+      expires_on: string
+      days_left: number
+      vehicle: { id: number; plate: string; type: VehicleType | null } | null
+    }[]
+  }
+  on_route?: { vehicle: VehicleRef; trip: FleetTrip; state: FleetState }[]
+}
+
+export type NavCounts = { open_orders: number; pending_incidents: number; live_trips: number; license_problems: number }
+
+// La flota vista desde el taller: GET /api/fleet y /api/fleet/:id.
+
+export type FleetState = 'stopped' | 'in_shop' | 'on_route' | 'operational' | 'retired'
+
+export type VehicleRef = { id: number; plate: string; type: VehicleType; make: string; model: string }
+
+export type ServiceView = {
+  plan_id: number
+  kind: string
+  kind_label: string
+  status: MaintenanceStatus
+  interval_km: number | null
+  interval_months: number | null
+  last_done_on: string
+  last_done_km: number
+  next_due_on: string | null
+  next_due_km: number | null
+  days_left: number | null
+  km_left: number | null
+  km_used: number
+  days_used: number
+}
+
+export type FleetOrder = {
+  id: number
+  code: string
+  description: string
+  status: WorkOrderStatus
+  priority: Priority
+  plan_id: number | null
+  opened_at: string
+  started_at: string | null
+  assignee_name: string | null
+}
+
+export type FleetTrip = { id: number; origin: string; destination: string; departed_at: string; driver_name: string }
+
+export type IncidentKind =
+  | 'mechanical'
+  | 'tire'
+  | 'overheating'
+  | 'electrical'
+  | 'road_blocked'
+  | 'roadworks'
+  | 'weather'
+  | 'no_signal'
+  | 'long_stop'
+export type IncidentSeverity = 'can_continue' | 'must_stop' | 'out_of_service'
+export type IncidentStatus = 'pending' | 'ordered' | 'closed'
+export type IncidentSource = 'driver' | 'mechanic' | 'manager' | 'gps'
+
+export type FleetIncident = {
+  id: number
+  incident_kind: IncidentKind | null
+  severity: IncidentSeverity | null
+  status: IncidentStatus | null
+  place: string
+  detail: string
+  occurred_at: string
+}
+
+export type FleetVehicle = {
+  id: number
+  plate: string
+  make: string
+  model: string
+  year: number
+  type: VehicleType
+  base: Base
+  odometer_km: number
+  status: VehicleStatus
+  state: FleetState
+  services: ServiceView[]
+  worst_service: ServiceView | null
+  overdue_services: string[]
+  work_order: FleetOrder | null
+  open_orders: FleetOrder[]
+  trip: FleetTrip | null
+  driver: { id: number; name: string; phone: string } | null
+  incident: FleetIncident | null
+}
+
+export type TimelineItem =
+  | { type: 'order'; date: string; order: FleetOrder }
+  | { type: 'incident'; date: string; incident: FleetIncident }
+  | {
+      type: 'trip'
+      date: string
+      trip: { id: number; origin: string; destination: string; km: number | null; driver_name: string; open: boolean }
+    }
+  | {
+      type: 'record'
+      date: string
+      record: { id: number; kind_label: string; shop: string; odometer_km: number; cost_usd: string }
+    }
+
+export type VehicleOverview = {
+  vehicle: FleetVehicle
+  services: ServiceView[]
+  year: { km: number; since_km: number | null; since_at: string | null; cost_usd: string; cost_per_km_usd: string | null }
+  timeline: TimelineItem[]
+}
+
+// Los incidentes: GET /api/incidents y /api/incidents/:id.
+
+export type Incident = {
+  id: number
+  code: string
+  incident_kind: IncidentKind | null
+  category: 'mechanical' | 'road'
+  severity: IncidentSeverity | null
+  status: IncidentStatus | null
+  source: IncidentSource | null
+  reported_by: string
+  place: string
+  detail: string
+  delay_minutes: number | null
+  occurred_at: string
+  cleared_at: string | null
+  stopped_minutes: number | null
+  resolution: string | null
+  vehicle: VehicleRef & { year: number; base: Base }
+  trip: { id: number; origin: string; destination: string } | null
+  work_order: {
+    id: number
+    code: string
+    description: string
+    status: WorkOrderStatus
+    started_at: string | null
+    assignee_name: string | null
+  } | null
+}
+
+export type IncidentList = { items: Incident[]; counts: { all: number; pending: number; ordered: number; closed: number } }
+
+export type IncidentDetail = Incident & {
+  services: ServiceView[]
+  open_orders: FleetOrder[]
+  driver: { id: number; name: string; phone: string } | null
+  vehicle_state: FleetState
+  odometer_km: number
 }
 
 export type Priority = 'low' | 'medium' | 'high'
@@ -163,6 +327,15 @@ export type Trip = {
   weight_kg: number
 }
 
+/** GET /api/trips: la página y cuántos hay con los mismos filtros, por estado. */
+export type TripPage = Page<Trip> & { counts: { all: number; open: number; closed: number } }
+
+/** GET /api/trips/:id: el panel de «Viajes». */
+export type TripDetail = Trip & {
+  vehicle: { make: string; model: string; type: VehicleType; base: Base }
+  incidents: Incident[]
+}
+
 // «En vivo»: lo que manda GET /api/live y, después, el stream de /api/live/stream.
 
 export type RoadPoint = { name: string; lat: number; lon: number; km: number }
@@ -177,6 +350,10 @@ export type LiveIncident = {
   detail: string
   delay_minutes: number | null
   occurred_at: string
+  incident_kind: IncidentKind | null
+  severity: IncidentSeverity | null
+  status: IncidentStatus | null
+  source: IncidentSource | null
 }
 
 export type LiveTrip = {

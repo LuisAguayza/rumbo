@@ -8,6 +8,9 @@ const city = z.enum(CITIES);
 
 export const tripParam = z.object({ trip_id: idParam() });
 
+/** Las columnas por las que se ordena la lista. */
+export const TRIP_SORTS = ["departed_at", "plate", "driver", "route", "client", "cargo", "weight_kg", "arrived_at", "distance_km"] as const;
+
 export const tripListQuery = z
   .object({
     // 0 se ignora, como hoy.
@@ -15,6 +18,10 @@ export const tripListQuery = z
     driver_id: id.optional(),
     status: z.enum(["open", "closed"]).optional(),
     base: z.enum(BASES).optional(),
+    // Placa, conductor, cliente o carga.
+    q: z.string().trim().max(60).optional(),
+    sort: z.enum(TRIP_SORTS).default("departed_at"),
+    dir: z.enum(["asc", "desc"]).default("desc"),
     ...periodQuery,
     ...pageQuery,
   })

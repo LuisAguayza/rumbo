@@ -7,10 +7,21 @@ import { Badge } from '../components/Badge'
 import { LicenseBadge } from '../components/LicenseBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PAGE_SIZE, Pagination } from '../components/Pagination'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
+import { EmptyRow, LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
 import { Checkbox, ErrorMessage, Link, LinkButton, SearchInput, Select } from '../components/ui'
 import { formatDate } from '../lib/format'
 import { baseOptions } from '../lib/labels'
+import { apiSort } from '../lib/sort'
+
+// Las columnas de la tabla y las de la API. Sin orden elegido, por apellido.
+const SORTS: Record<string, string> = {
+  nombre: 'name',
+  cedula: 'cedula',
+  telefono: 'phone',
+  licencia: 'license_type',
+  vence: 'license_expires_on',
+  sede: 'base',
+}
 
 export function DriversPage() {
   const canManage = useCanManageFleet()
@@ -18,11 +29,14 @@ export function DriversPage() {
   const [base, setBase] = useState('')
   const [includeInactive, setIncludeInactive] = useState(false)
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('')
 
   const drivers = useQuery({
-    queryKey: ['drivers', 'list', q, base, includeInactive, page],
+    queryKey: ['drivers', 'list', q, base, includeInactive, sort, page],
     queryFn: () =>
-      api<Page<Driver>>('/drivers', { params: { q, base, include_inactive: includeInactive, page, page_size: PAGE_SIZE } }),
+      api<Page<Driver>>('/drivers', {
+        params: { q, base, include_inactive: includeInactive, ...apiSort(sort, SORTS), page, page_size: PAGE_SIZE },
+      }),
     placeholderData: keepPreviousData,
   })
 
@@ -37,6 +51,7 @@ export function DriversPage() {
   return (
     <div>
       <PageHeader
+        icon="conductores"
         title="Conductores"
         actions={
           canManage && (
@@ -67,13 +82,26 @@ export function DriversPage() {
       <ErrorMessage error={drivers.error} />
       <Table>
         <TableHead>
-          <Th>Nombre</Th>
-          <Th>Cédula</Th>
-          <Th>Teléfono</Th>
-          <Th>Licencia</Th>
-          <Th>Vence</Th>
-          <Th>Sede</Th>
-          <Th />
+          {[
+            ['nombre', 'Nombre'],
+            ['cedula', 'Cédula'],
+            ['telefono', 'Teléfono'],
+            ['licencia', 'Licencia'],
+            ['vence', 'Vence'],
+            ['sede', 'Sede'],
+          ].map(([column = '', label = '']) => (
+            <SortableTh
+              key={column}
+              column={column}
+              label={label}
+              sort={sort}
+              defaultSort="nombre"
+              onSort={filter(setSort)}
+            />
+          ))}
+          <Th>
+            <span className="sr-only">Estado</span>
+          </Th>
         </TableHead>
         <TableBody>
           {drivers.isPending && <LoadingRow colSpan={7} />}

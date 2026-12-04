@@ -13,7 +13,6 @@ const NO_DEMO_DATA: Record<string, string> = {
   "api_tokens.revoked_at": "solo lo tienen los tokens revocados",
   sessions: "se crean al iniciar sesión",
   trip_positions: "las manda el GPS (o el simulador) con la app andando",
-  trip_events: "los genera el GPS (o el simulador) con la app andando",
 };
 
 // La tabla donde Drizzle anota las migraciones aplicadas: no es de la app.

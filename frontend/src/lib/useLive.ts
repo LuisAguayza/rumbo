@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { invalidateFleet } from './queries'
 import type { LiveEvent, LiveSnapshot, LiveTrip, Simulation } from '../api/types'
 
 const KEY = ['live']
@@ -52,7 +53,11 @@ export function useLive() {
         ...data,
         events: [event, ...data.events.filter((e) => e.id !== event.id)].slice(0, MAX_EVENTS),
       }))
+      // Un incidente del GPS cambia el estado de un vehículo, «Hoy» y la lista de incidentes.
+      if (event.kind === 'incident' || event.kind === 'incident_cleared') invalidateFleet(queryClient)
     })
+    // Alguien reportó un incidente o decidió qué se hace con él.
+    source.addEventListener('incident', () => invalidateFleet(queryClient))
     // Alguien cambió la velocidad del simulador: los demás administradores lo ven al momento.
     source.addEventListener('simulation', (message) => {
       queryClient.setQueryData<Simulation>(SIMULATION_KEY, JSON.parse(message.data))

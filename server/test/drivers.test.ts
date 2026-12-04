@@ -126,6 +126,21 @@ test("list is paginated", async ({ client, login }) => {
   expect(cedulas(second)).toEqual(["0908765431"]);
 });
 
+test("the list sorts by any column, the surname breaking ties", async ({ client, login }) => {
+  login(undefined, asManager);
+  await client.post("/api/drivers", { ...DRIVER, first_name: "Zoila", last_name: "Abad", base: "Guayaquil" });
+  await client.post("/api/drivers", { ...DRIVER, cedula: "0908765431", first_name: "Andrés", last_name: "Zúñiga" });
+
+  const sorted = async (query: Record<string, string>) =>
+    (await client.get("/api/drivers", { query })).body.items.map((d: { first_name: string }) => d.first_name);
+
+  expect(await sorted({})).toEqual(["Zoila", "Andrés"]);
+  expect(await sorted({ sort: "name" })).toEqual(["Zoila", "Andrés"]);
+  expect(await sorted({ sort: "name", dir: "desc" })).toEqual(["Andrés", "Zoila"]);
+  expect(await sorted({ sort: "base", dir: "desc" })).toEqual(["Zoila", "Andrés"]);
+  expect((await client.get("/api/drivers", { query: { sort: "color" } })).status).toBe(422);
+});
+
 test("mechanic can see but not create drivers", async ({ client, login }) => {
   login(undefined, { role: "mechanic" });
 

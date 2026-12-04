@@ -3,9 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import type { Assignment, Driver, Page, Vehicle } from '../api/types'
 import { useCanManageFleet } from '../auth/context'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
+import { EmptyRow, LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Tr } from '../components/Table'
 import { Button, Card, ErrorMessage, Input, Link, Muted, SectionTitle, Select } from '../components/ui'
 import { formatDate, todayInEcuador } from '../lib/format'
+import { ASSIGNMENT_SORTS, sortRows } from '../lib/sort'
 import { useVehicle } from './vehicleContext'
 
 export function VehicleDriversTab() {
@@ -18,6 +19,7 @@ export function VehicleDriversTab() {
     queryFn: () => api<Assignment[]>(`/vehicles/${vehicle.id}/assignments`),
   })
   const current = assignments.data?.find((a) => a.ends_on === null)
+  const [sort, setSort] = useState('')
 
   const endAssignment = useMutation({
     mutationFn: (id: number) => api(`/assignments/${id}/end`, { method: 'POST', body: {} }),
@@ -57,14 +59,18 @@ export function VehicleDriversTab() {
         <SectionTitle>Historial</SectionTitle>
         <Table>
           <TableHead>
-            <Th>Conductor</Th>
-            <Th>Desde</Th>
-            <Th>Hasta</Th>
+            {[
+              ['conductor', 'Conductor'],
+              ['desde', 'Desde'],
+              ['hasta', 'Hasta'],
+            ].map(([column = '', label = '']) => (
+              <SortableTh key={column} column={column} label={label} sort={sort} onSort={setSort} />
+            ))}
           </TableHead>
           <TableBody>
             {assignments.isPending && <LoadingRow colSpan={3} />}
             {assignments.data?.length === 0 && <EmptyRow colSpan={3}>Nunca se le asignó un conductor.</EmptyRow>}
-            {assignments.data?.map((assignment) => (
+            {sortRows(assignments.data ?? [], sort, ASSIGNMENT_SORTS).map((assignment) => (
               <Tr key={assignment.id}>
                 <Td>
                   <Link href={`/conductores/${assignment.driver_id}`}>{assignment.driver_name}</Link>

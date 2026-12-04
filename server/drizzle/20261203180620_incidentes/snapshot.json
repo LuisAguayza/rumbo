@@ -1,15 +1,11 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "58874288-5683-4855-8dcc-251482c724d5",
+  "id": "63682ef2-cdd7-49f7-ba22-1adefdcd5890",
   "prevIds": [
     "926ae2ab-e844-4d09-923a-cf473c5815d2"
   ],
   "ddl": [
-    {
-      "name": "api_tokens",
-      "entityType": "tables"
-    },
     {
       "name": "assignments",
       "entityType": "tables"
@@ -57,86 +53,6 @@
     {
       "name": "work_orders",
       "entityType": "tables"
-    },
-    {
-      "table": "api_tokens",
-      "name": "id",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "user_id",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "name",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "token_hash",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "prefix",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "created_at",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "last_used_at",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "api_tokens",
-      "name": "revoked_at",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
     },
     {
       "table": "assignments",
@@ -592,7 +508,7 @@
       "table": "trip_events",
       "name": "trip_id",
       "type": "integer",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -651,6 +567,86 @@
     {
       "table": "trip_events",
       "name": "cleared_at",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "vehicle_id",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "incident_kind",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "severity",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "status",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "source",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "work_order_id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "reported_by",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "resolution",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1169,20 +1165,6 @@
       "entityType": "columns"
     },
     {
-      "table": "api_tokens",
-      "name": "ix_api_tokens_user_id",
-      "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
       "table": "assignments",
       "name": "ix_assignments_driver_id",
       "columns": [
@@ -1309,6 +1291,38 @@
       "entityType": "indexes"
     },
     {
+      "table": "trip_events",
+      "name": "ix_trip_events_vehicle_id",
+      "columns": [
+        {
+          "value": "vehicle_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "trip_events",
+      "name": "ix_trip_events_kind_status",
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        },
+        {
+          "value": "status",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "trip_positions",
       "name": "ix_trip_positions_trip_id_recorded_at",
       "columns": [
@@ -1381,21 +1395,6 @@
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
-    },
-    {
-      "table": "api_tokens",
-      "name": "fk_api_tokens_user_id_users_id_fk",
-      "columns": [
-        "user_id"
-      ],
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
     },
     {
       "table": "assignments",
@@ -1518,6 +1517,36 @@
       "entityType": "fks"
     },
     {
+      "table": "trip_events",
+      "name": "fk_trip_events_vehicle_id_vehicles_id_fk",
+      "columns": [
+        "vehicle_id"
+      ],
+      "tableTo": "vehicles",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "trip_events",
+      "name": "fk_trip_events_work_order_id_work_orders_id_fk",
+      "columns": [
+        "work_order_id"
+      ],
+      "tableTo": "work_orders",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "trip_positions",
       "name": "fk_trip_positions_trip_id_trips_id_fk",
       "columns": [
@@ -1612,15 +1641,6 @@
       "name": "sessions_pk",
       "columns": [
         "token"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "api_tokens",
-      "name": "api_tokens_pk",
-      "columns": [
-        "id"
       ],
       "nameExplicit": false,
       "entityType": "pks"
@@ -1723,15 +1743,6 @@
       ],
       "nameExplicit": false,
       "entityType": "pks"
-    },
-    {
-      "table": "api_tokens",
-      "name": "api_tokens_token_hash_unique",
-      "columns": [
-        "token_hash"
-      ],
-      "nameExplicit": false,
-      "entityType": "uniques"
     },
     {
       "table": "drivers",

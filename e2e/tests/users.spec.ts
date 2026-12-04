@@ -31,7 +31,7 @@ test("admin creates a user who can then log in", async ({ page, browser }) => {
   await other.getByRole("button", { name: "Ingresar" }).click();
   await expect(other.getByText(name)).toBeVisible();
   await expect(other.getByText("Jefe de flota", { exact: true })).toBeVisible();
-  await expect(other.getByText("Vehículos activos")).toBeVisible();
+  await expect(other.getByText("Disponibles", { exact: true })).toBeVisible();
   await context.close();
 
   // Desactivada al final, para no dejar cuentas abiertas en una app compartida.

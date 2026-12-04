@@ -44,6 +44,22 @@ export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 export const EVENT_KINDS = ["departed", "passed", "incident", "incident_cleared", "arrived"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
+// Un incidente es un evento `incident`. Mecánico o de vía se deduce del tipo, no se guarda.
+export const MECHANICAL_INCIDENT_KINDS = ["mechanical", "tire", "overheating", "electrical"] as const;
+export const ROAD_INCIDENT_KINDS = ["road_blocked", "roadworks", "weather", "no_signal", "long_stop"] as const;
+export const INCIDENT_KINDS = [...MECHANICAL_INCIDENT_KINDS, ...ROAD_INCIDENT_KINDS] as const;
+export type IncidentKind = (typeof INCIDENT_KINDS)[number];
+
+export const INCIDENT_SEVERITIES = ["can_continue", "must_stop", "out_of_service"] as const;
+export type IncidentSeverity = (typeof INCIDENT_SEVERITIES)[number];
+
+// pending: nadie ha decidido; ordered: tiene orden de trabajo; closed: cerrado.
+export const INCIDENT_STATUSES = ["pending", "ordered", "closed"] as const;
+export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+
+export const INCIDENT_SOURCES = ["driver", "mechanic", "manager", "gps"] as const;
+export type IncidentSource = (typeof INCIDENT_SOURCES)[number];
+
 /**
  * Fecha-hora en UTC, guardada como ISO 8601 con Z (`2026-12-02T15:04:05.123Z`). Ese
  * texto ordena bien, así que las comparaciones en SQL funcionan.
@@ -294,9 +310,8 @@ export const trip_events = sqliteTable(
   "trip_events",
   {
     id: integer("id").primaryKey(),
-    trip_id: integer("trip_id")
-      .notNull()
-      .references(() => trips.id, { onDelete: "cascade" }),
+    // Vacío: un incidente en la base, fuera de un viaje.
+    trip_id: integer("trip_id").references(() => trips.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: EVENT_KINDS }).notNull(),
     occurred_at: utcDateTime("occurred_at").notNull().$defaultFn(utcNow),
     place: text("place")
@@ -308,9 +323,23 @@ export const trip_events = sqliteTable(
     delay_minutes: integer("delay_minutes"),
     // Vacío: el incidente sigue abierto.
     cleared_at: utcDateTime("cleared_at"),
+    vehicle_id: integer("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id),
+    // Solo en los incidentes (kind = 'incident'); vacíos en los demás eventos.
+    incident_kind: text("incident_kind", { enum: INCIDENT_KINDS }),
+    severity: text("severity", { enum: INCIDENT_SEVERITIES }),
+    status: text("status", { enum: INCIDENT_STATUSES }),
+    source: text("source", { enum: INCIDENT_SOURCES }),
+    work_order_id: integer("work_order_id").references(() => work_orders.id),
+    reported_by: text("reported_by").notNull().default(""),
+    // La nota de quien lo cerró sin orden de trabajo.
+    resolution: text("resolution"),
   },
   (t) => [
     index("ix_trip_events_trip_id").on(t.trip_id),
     index("ix_trip_events_occurred_at").on(t.occurred_at),
+    index("ix_trip_events_vehicle_id").on(t.vehicle_id),
+    index("ix_trip_events_kind_status").on(t.kind, t.status),
   ],
 );

@@ -60,6 +60,8 @@ export function telemetryRoutes(): Hono<AppEnv> {
         detail: data.detail,
         delayMinutes: data.delay_minutes,
         incidentId: data.incident_id,
+        incidentKind: data.incident_kind,
+        severity: data.severity,
       });
       return { trip, event };
     });

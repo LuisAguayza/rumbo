@@ -8,6 +8,7 @@
    Ojo: con `tabular-nums`, Schibsted hace el punto y la coma tan anchos como un dígito
    («349 .620 km»). No lo uses en kilómetros ni en dinero; sí en números sin separadores. */
 @import "@fontsource-variable/schibsted-grotesk";
+@import "./rumbo/rumbo.css";
 
 @theme {
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;

@@ -1,8 +1,16 @@
 import { eq } from "drizzle-orm";
-import { expect } from "vitest";
+import { describe, expect } from "vitest";
 import type { Db } from "../src/db/index.ts";
-import { assignments, vehicles, type MaintenanceKind, type VehicleStatus } from "../src/db/schema.ts";
-import { atEcuador, atUtc, createPlan, makeDriver, makeVehicle, test, type Vehicle } from "./helpers.ts";
+import {
+  assignments,
+  maintenance_records,
+  trip_events,
+  vehicles,
+  work_orders,
+  type MaintenanceKind,
+  type VehicleStatus,
+} from "../src/db/schema.ts";
+import { atEcuador, atUtc, createPlan, depart, makeDriver, makeVehicle, test, type Vehicle } from "./helpers.ts";
 
 // Los de test_dashboard.py, más los nuevos de la fase 4. Los que en Python estaban
 // marcados xfail (plan §8.6) aquí pasan.
@@ -79,7 +87,7 @@ test("mechanic only sees maintenance", async ({ db, client, login }) => {
 
   const data = (await client.get("/api/dashboard")).body;
 
-  expect(Object.keys(data)).toEqual(["maintenance"]);
+  expect(Object.keys(data)).toEqual(["maintenance", "most_overdue", "in_shop"]);
 });
 
 test("reports the due soon threshold", async ({ client, login }) => {
@@ -124,10 +132,17 @@ test("an empty fleet has no alerts", async ({ client, login }) => {
 
   const data = (await client.get("/api/dashboard")).body;
 
-  expect(data).toEqual({
+  expect(data).toMatchObject({
     maintenance: { overdue: 0, due_soon: 0, items: [], due_soon_days: 15, due_soon_km: 1000 },
     vehicles_by_status: {},
     vehicles_without_driver: [],
+    fleet: { total: 0, by_state: { stopped: 0, in_shop: 0, on_route: 0, operational: 0 }, available: 0 },
+    overdue: { plans: 0, vehicles: 0, top_kinds: [] },
+    orders: { open: 0, average_days: null, unassigned: [] },
+    to_decide: { incidents: [], licenses: [] },
+    most_overdue: { total: 0, items: [] },
+    in_shop: [],
+    on_route: [],
   });
 });
 
@@ -139,7 +154,7 @@ test.for(["admin", "fleet_manager"] as const)("managers get the full dashboard: 
 
   const data = (await client.get("/api/dashboard")).body;
 
-  expect(Object.keys(data)).toEqual(["maintenance", "vehicles_by_status", "vehicles_without_driver"]);
+  expect(Object.keys(data)).toEqual(["maintenance", "vehicles_by_status", "vehicles_without_driver", "fleet", "overdue", "orders", "spend", "to_decide", "most_overdue", "in_shop", "on_route"]);
   expect(Object.keys(data.maintenance)).toEqual(["overdue", "due_soon", "items", "due_soon_days", "due_soon_km"]);
   expect([data.maintenance.overdue, data.maintenance.due_soon]).toEqual([1, 0]);
   expect(data.vehicles_by_status).toEqual({ active: 2, in_shop: 1, retired: 1 });
@@ -159,7 +174,11 @@ test("a mechanic gets the same maintenance as a manager", async ({ db, client, l
 
   const data = (await client.get("/api/dashboard")).body;
 
-  expect(data).toEqual({ maintenance: managerView.maintenance });
+  expect(data).toEqual({
+    maintenance: managerView.maintenance,
+    most_overdue: managerView.most_overdue,
+    in_shop: managerView.in_shop,
+  });
 });
 
 test("alerts are the plans not ok by urgency", async ({ db, client, login }) => {
@@ -349,4 +368,172 @@ test("at 20:00 in Ecuador a plan due tomorrow has one day left (plan §8.6)", as
   const [item] = (await client.get("/api/dashboard")).body.maintenance.items;
 
   expect([item.next_due_on, item.days_left, item.status]).toEqual(["2026-12-03", 1, "due_soon"]);
+});
+
+// ---------------------------------------------------------------------------
+// «Hoy»
+
+describe("hoy", () => {
+  test("counts the fleet by derived state and what is available", async ({ db, client, login, onDuty }) => {
+    makeFleet(db);
+    makeVehicle(db, { plate: "OUT-0001", status: "out_of_service" });
+    const { vehicle } = onDuty({ plate: "RUN-0001", cedula: "0102030405" });
+    await depart(client, vehicle.id);
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    // makeFleet: dos activos (uno con conductor), uno en taller, uno dado de baja.
+    expect(data.fleet).toEqual({
+      total: 5,
+      by_state: { stopped: 1, in_shop: 1, on_route: 1, operational: 2 },
+      available: 3,
+    });
+    expect(data.on_route).toEqual([
+      expect.objectContaining({ vehicle: expect.objectContaining({ plate: "RUN-0001" }), state: "on_route" }),
+    ]);
+  });
+
+  test("overdue services: count, vehicles, top kinds and the most late", async ({ db, client, login }) => {
+    atUtc(NOON);
+    const fleet = makeFleet(db);
+    makePlans(db, fleet);
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    // Vencidos: tires (other), alignment y general (active). El del dado de baja no cuenta.
+    expect(data.overdue).toEqual({
+      plans: 3,
+      vehicles: 2,
+      top_kinds: [
+        { label: "Alineación y balanceo", count: 1 },
+        { label: "Llantas", count: 1 },
+        { label: "Revisión general", count: 1 },
+      ],
+    });
+    expect(data.most_overdue.total).toBe(3);
+    expect(data.most_overdue.items.map((i: { service: { kind: string } }) => i.service.kind)).toEqual([
+      "general",
+      "tires",
+      "alignment",
+    ]);
+  });
+
+  test("open orders: average age and the ones without a mechanic", async ({ db, client, login }) => {
+    atUtc(NOON);
+    const [vehicle] = makeFleet(db) as [Vehicle];
+    const opened = (days: number) => new Date(new Date(NOON).getTime() - days * 86_400_000);
+    db.insert(work_orders)
+      .values([
+        { number: 1, vehicle_id: vehicle.id, description: "A", opened_at: opened(2) },
+        { number: 2, vehicle_id: vehicle.id, description: "B", opened_at: opened(4), status: "in_progress" },
+        { number: 3, vehicle_id: vehicle.id, description: "C", status: "completed" },
+      ])
+      .run();
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    expect(data.orders).toEqual({
+      open: 2,
+      average_days: 3,
+      unassigned: [
+        { id: expect.any(Number), code: "OT-0001" },
+        { id: expect.any(Number), code: "OT-0002" },
+      ],
+    });
+    expect(data.in_shop).toEqual([
+      expect.objectContaining({ vehicle: expect.objectContaining({ plate: "ABC-1001" }), days: 4 }),
+      expect.objectContaining({ vehicle: expect.objectContaining({ plate: "ABC-1003" }) }),
+    ]);
+  });
+
+  test("licences expired or due within 30 days, with their vehicle", async ({ db, client, login }) => {
+    atUtc(NOON);
+    makeFleet(db); // Marco Pesántez, vence en 2030, maneja ABC-1001.
+    const expired = makeDriver(db, { first_name: "Kléber", last_name: "Uyaguari", cedula: "0102030405", license_expires_on: "2026-06-01" });
+    makeDriver(db, { first_name: "Ana", last_name: "Soto", cedula: "0104567891", license_expires_on: "2026-07-10" });
+    makeDriver(db, { first_name: "Luis", last_name: "Mora", cedula: "0105678909", license_expires_on: "2026-08-01" });
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    expect(data.to_decide.licenses.map((l: { name: string; days_left: number }) => [l.name, l.days_left])).toEqual([
+      ["Kléber Uyaguari", -14],
+      ["Ana Soto", 25],
+    ]);
+    expect(data.to_decide.licenses[0]).toMatchObject({ driver_id: expired.id, vehicle: null });
+  });
+
+  test("spend of the last complete month against the one before", async ({ db, client, login }) => {
+    atUtc("2026-12-03T17:00:00Z");
+    const [vehicle] = makeFleet(db) as [Vehicle];
+    db.insert(maintenance_records)
+      .values([
+        { vehicle_id: vehicle.id, kind: "oil", performed_on: "2026-11-30", odometer_km: 1, shop: "X", cost_cents: 10_000 },
+        { vehicle_id: vehicle.id, kind: "oil", performed_on: "2026-10-01", odometer_km: 1, shop: "X", cost_cents: 5_000 },
+        { vehicle_id: vehicle.id, kind: "oil", performed_on: "2026-12-01", odometer_km: 1, shop: "X", cost_cents: 99_900 },
+      ])
+      .run();
+    // Completada el 30/11 a las 23:00 de Ecuador (01/12 en UTC): es de noviembre.
+    db.insert(work_orders)
+      .values({
+        number: 1,
+        vehicle_id: vehicle.id,
+        description: "Reparación",
+        status: "completed",
+        labor_cents: 2_000,
+        parts_cents: 500,
+        completed_at: new Date("2026-12-01T04:00:00Z"),
+      })
+      .run();
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    expect(data.spend).toEqual({ month: "2026-11", usd: "125.00", previous_month: "2026-10", previous_usd: "50.00" });
+  });
+
+  test("pending mechanical incidents go first by severity; road ones are not to decide", async ({ db, client, login }) => {
+    const [a, b, c] = makeFleet(db) as [Vehicle, Vehicle, Vehicle];
+    const incident = (vehicle: Vehicle, fields: Partial<typeof trip_events.$inferInsert>) =>
+      db
+        .insert(trip_events)
+        .values({ vehicle_id: vehicle.id, kind: "incident", status: "pending", source: "driver", ...fields })
+        .run();
+    incident(a, { incident_kind: "electrical", severity: "can_continue", detail: "Stop" });
+    incident(b, { incident_kind: "overheating", severity: "must_stop", detail: "Frenos" });
+    incident(c, { incident_kind: "road_blocked", severity: "can_continue", detail: "Derrumbe" });
+    login(undefined, { role: "fleet_manager" });
+
+    const data = (await client.get("/api/dashboard")).body;
+
+    expect(data.to_decide.incidents.map((i: { detail: string }) => i.detail)).toEqual(["Frenos", "Stop"]);
+    expect(data.to_decide.incidents[0]).toMatchObject({ code: expect.stringMatching(/^INC-/), vehicle: { plate: "ABC-1002" } });
+  });
+
+  test("the nav counts", async ({ db, client, login, onDuty }) => {
+    const [vehicle] = makeFleet(db) as [Vehicle];
+    const mechanic = login("taller@rumbo.ec", { role: "mechanic" });
+    db.insert(work_orders)
+      .values([
+        { number: 1, vehicle_id: vehicle.id, description: "Mía", assignee_id: mechanic.id },
+        { number: 2, vehicle_id: vehicle.id, description: "Otra" },
+      ])
+      .run();
+    db.insert(trip_events)
+      .values({ vehicle_id: vehicle.id, kind: "incident", status: "pending", incident_kind: "tire", severity: "must_stop" })
+      .run();
+    makeDriver(db, { cedula: "0102030405", license_expires_on: "2020-01-01" });
+    const { vehicle: driving } = onDuty({ plate: "RUN-0001", cedula: "0104567891" });
+    await depart(client, driving.id);
+
+    expect((await client.get("/api/dashboard/counts")).body).toEqual({
+      open_orders: 1,
+      pending_incidents: 1,
+      live_trips: 1,
+      license_problems: 1,
+    });
+  });
 });

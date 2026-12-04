@@ -6,16 +6,26 @@ import { useAuth } from '../auth/context'
 import { Badge } from '../components/Badge'
 import { PageHeader } from '../components/PageHeader'
 import { RowAction, RowActions } from '../components/RowActions'
-import { LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
+import { LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
 import { Button, Card, ErrorMessage, Input, Select } from '../components/ui'
 import { roleLabels, toOptions } from '../lib/labels'
+import { byText, sortRows, type Comparators } from '../lib/sort'
 
 const roleOptions = toOptions(roleLabels)
+
+const SORTS: Comparators<User> = {
+  nombre: (a, b) => byText(a.name, b.name),
+  correo: (a, b) => byText(a.email, b.email),
+  rol: (a, b) => byText(roleLabels[a.role], roleLabels[b.role]),
+  // Activos primero.
+  estado: (a, b) => Number(b.active) - Number(a.active),
+}
 
 export function UsersPage() {
   const { user: me } = useAuth()
   const queryClient = useQueryClient()
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('/users') })
+  const [sort, setSort] = useState('')
 
   const update = useMutation({
     mutationFn: ({ id, ...changes }: { id: number; role?: Role; active?: boolean }) =>
@@ -25,21 +35,25 @@ export function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Usuarios" />
+      <PageHeader title="Usuarios" icon="usuarios" />
       <ErrorMessage error={users.error ?? update.error} />
       <Table>
         <TableHead>
-          <Th>Nombre</Th>
-          <Th>Correo</Th>
-          <Th>Rol</Th>
-          <Th>Estado</Th>
+          {[
+            ['nombre', 'Nombre'],
+            ['correo', 'Correo'],
+            ['rol', 'Rol'],
+            ['estado', 'Estado'],
+          ].map(([column = '', label = '']) => (
+            <SortableTh key={column} column={column} label={label} sort={sort} onSort={setSort} />
+          ))}
           <Th>
             <span className="sr-only">Acciones</span>
           </Th>
         </TableHead>
         <TableBody>
           {users.isPending && <LoadingRow colSpan={5} />}
-          {users.data?.map((user) => (
+          {sortRows(users.data ?? [], sort, SORTS).map((user) => (
             <Tr key={user.id} className={user.active ? '' : 'text-kumo-subtle'}>
               <Td className="font-medium">{user.name}</Td>
               <Td>{user.email}</Td>

@@ -1,127 +1,262 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
-import { api } from '../api/client'
-import type { Page, Vehicle } from '../api/types'
+import { cn } from '@cloudflare/kumo'
+import { PageTitle } from '../components/PageHeader'
+import type { FleetState, FleetVehicle } from '../api/types'
 import { useCanManageFleet } from '../auth/context'
-import { PageHeader } from '../components/PageHeader'
-import { PAGE_SIZE, Pagination } from '../components/Pagination'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
-import { VehicleStatusBadge } from '../components/VehicleStatusBadge'
-import { ErrorMessage, Link, LinkButton, SearchInput, Select } from '../components/ui'
+import { Segmented } from '../components/Segmented'
+import { EmptyRow, SortableTh, Table, TableBody, TableHead, Td, Tr } from '../components/Table'
+import { ErrorMessage, LinkButton, Loading, SearchInput } from '../components/ui'
 import { formatKm } from '../lib/format'
-import { baseOptions, toOptions, vehicleStatusLabels, vehicleTypeLabels } from '../lib/labels'
+import { serviceDetail, STATE, tileNote, wearRatio } from '../lib/fleet'
+import { bases } from '../lib/labels'
+import { useFleet } from '../lib/queries'
+import { useUrlState } from '../lib/useUrlState'
+import { FleetTile, Icon, PlateChip, ServiceStatus, VehicleState } from '../rumbo/components'
 
-const FILTERS = ['q', 'status', 'base', 'type'] as const
+const STATE_FILTERS: FleetState[] = ['stopped', 'in_shop', 'on_route', 'operational', 'retired']
 
-const statusOptions = [{ value: '', label: 'Todos los estados' }, ...toOptions(vehicleStatusLabels)]
-const baseFilterOptions = [{ value: '', label: 'Todas las sedes' }, ...baseOptions]
-const typeOptions = [{ value: '', label: 'Todos los tipos' }, ...toOptions(vehicleTypeLabels)]
+// Columnas que ordenan la tabla. Sin orden, el de la flota: estado y peor servicio.
+const SORTS: Record<string, (a: FleetVehicle, b: FleetVehicle) => number> = {
+  placa: (a, b) => a.plate.localeCompare(b.plate),
+  vehiculo: (a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`) || a.year - b.year,
+  km: (a, b) => a.odometer_km - b.odometer_km,
+  conductor: (a, b) => (a.driver?.name ?? '~').localeCompare(b.driver?.name ?? '~'),
+  sede: (a, b) => a.base.localeCompare(b.base),
+  // Como la flota: detenidos, en taller, en ruta, operativos, de baja; dentro, lo más atrasado.
+  estado: (a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || worstRank(a) - worstRank(b),
+  // Lo más atrasado primero; sin servicios, al final.
+  servicio: (a, b) => worstRank(a) - worstRank(b),
+}
+
+const STATE_ORDER: FleetState[] = ['stopped', 'in_shop', 'on_route', 'operational', 'retired']
+
+const SERVICE_RANK = { overdue: 0, due_soon: 1, ok: 2 } as const
+
+/** El peor servicio como número: el estado y, dentro de él, lo más gastado de su intervalo. */
+function worstRank(vehicle: FleetVehicle): number {
+  const worst = vehicle.worst_service
+  if (!worst) return 9
+  return SERVICE_RANK[worst.status] - Math.min(wearRatio(worst), 9) / 10
+}
+
+function matches(vehicle: FleetVehicle, q: string): boolean {
+  const needle = q.trim().toLowerCase()
+  if (!needle) return true
+  return [vehicle.plate, vehicle.make, vehicle.model, vehicle.driver?.name ?? ''].some((text) =>
+    text.toLowerCase().includes(needle),
+  )
+}
 
 export function VehiclesPage() {
   const canManage = useCanManageFleet()
-  // Los filtros viven en la URL: se pueden compartir y sobreviven a recargar la página.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const filters = Object.fromEntries(FILTERS.map((key) => [key, searchParams.get(key) ?? '']))
-  const page = Number(searchParams.get('page') ?? 1)
+  const [params, setParam] = useUrlState(['estado', 'sede', 'q', 'vista', 'orden'] as const)
+  const fleet = useFleet()
 
-  const vehicles = useQuery({
-    queryKey: ['vehicles', 'list', filters, page],
-    queryFn: () => api<Page<Vehicle>>('/vehicles', { params: { ...filters, page, page_size: PAGE_SIZE } }),
-    placeholderData: keepPreviousData,
-  })
-
-  function setParam(key: string, value: string) {
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        if (value) next.set(key, value)
-        else next.delete(key)
-        if (key !== 'page') next.delete('page')
-        return next
-      },
-      { replace: true },
-    )
-  }
+  if (fleet.error) return <ErrorMessage error={fleet.error} />
+  const all = fleet.data?.vehicles ?? []
+  const retired = all.filter((v) => v.state === 'retired').length
+  const counts = Object.fromEntries(STATE_FILTERS.map((s) => [s, all.filter((v) => v.state === s).length]))
+  // «Todos» es la flota que trabaja; los dados de baja se ven solo con su filtro.
+  const shown = all.filter(
+    (v) =>
+      (params.estado ? v.state === params.estado : v.state !== 'retired') &&
+      (!params.sede || v.base === params.sede) &&
+      matches(v, params.q),
+  )
+  const table = params.vista === 'tabla'
 
   return (
     <div>
-      <PageHeader
-        title="Vehículos"
-        actions={
-          canManage && (
-            <LinkButton href="/vehiculos/nuevo" variant="primary">
-              Nuevo vehículo
-            </LinkButton>
-          )
-        }
-      />
-      <div className="mb-4 flex flex-wrap gap-3">
-        <div className="w-80">
-          <SearchInput
-            aria-label="Buscar vehículo"
-            placeholder="Buscar por placa, marca o modelo"
-            value={filters.q}
-            onChange={(e) => setParam('q', e.target.value)}
-          />
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div>
+          {fleet.data && (
+            <p className="text-sm text-kumo-subtle">
+              {all.length - retired} vehículos · {retired} {retired === 1 ? 'dado' : 'dados'} de baja
+            </p>
+          )}
+          <PageTitle icon="flota">Vehículos</PageTitle>
         </div>
-        <Select
-          aria-label="Estado"
-          className="w-48"
-          value={filters.status}
-          onChange={(value) => setParam('status', value)}
-          options={statusOptions}
-        />
-        <Select
-          aria-label="Sede"
-          className="w-40"
-          value={filters.base}
-          onChange={(value) => setParam('base', value)}
-          options={baseFilterOptions}
-        />
-        <Select
-          aria-label="Tipo"
-          className="w-44"
-          value={filters.type}
-          onChange={(value) => setParam('type', value)}
-          options={typeOptions}
-        />
+        {canManage && (
+          <LinkButton href="/vehiculos/nuevo" variant="primary" icon={<Icon name="crear" />}>
+            Nuevo vehículo
+          </LinkButton>
+        )}
       </div>
-      <ErrorMessage error={vehicles.error} />
-      <Table>
-        <TableHead>
-          <Th>Placa</Th>
-          <Th>Vehículo</Th>
-          <Th>Año</Th>
-          <Th>Tipo</Th>
-          <Th>Sede</Th>
-          <Th className="text-right">Kilometraje</Th>
-          <Th>Estado</Th>
-        </TableHead>
-        <TableBody>
-          {vehicles.isPending && <LoadingRow colSpan={7} />}
-          {vehicles.data?.items.length === 0 && <EmptyRow colSpan={7}>No hay vehículos que coincidan.</EmptyRow>}
-          {vehicles.data?.items.map((vehicle) => (
-            <Tr key={vehicle.id}>
-              <Td>
-                <Link href={`/vehiculos/${vehicle.id}`} className="font-medium">
-                  {vehicle.plate}
-                </Link>
-              </Td>
-              <Td>
-                {vehicle.make} {vehicle.model}
-              </Td>
-              <Td>{vehicle.year}</Td>
-              <Td>{vehicleTypeLabels[vehicle.type]}</Td>
-              <Td>{vehicle.base}</Td>
-              <Td className="text-right">{formatKm(vehicle.odometer_km)}</Td>
-              <Td>
-                <VehicleStatusBadge status={vehicle.status} />
-              </Td>
-            </Tr>
-          ))}
-        </TableBody>
-      </Table>
-      <Pagination data={vehicles.data} onChange={(p) => setParam('page', String(p))} />
+
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Segmented
+          label="Estado"
+          value={params.estado}
+          onChange={(value) => setParam('estado', value)}
+          segments={[
+            { value: '', label: <Count label="Todos" n={all.length - retired} /> },
+            ...STATE_FILTERS.filter((s) => s !== 'retired' || retired > 0).map((s) => ({
+              value: s,
+              label: <Count label={STATE[s].plural} n={counts[s] ?? 0} />,
+            })),
+          ]}
+        />
+        <Segmented
+          label="Sede"
+          value={params.sede}
+          onChange={(value) => setParam('sede', value)}
+          segments={[{ value: '', label: 'Ambas sedes' }, ...bases.map((b) => ({ value: b, label: b }))]}
+        />
+        <div className="ml-auto flex items-center gap-2">
+          <div className="w-64">
+            <SearchInput
+              aria-label="Buscar vehículo"
+              placeholder="Placa, modelo o conductor"
+              value={params.q}
+              onChange={(e) => setParam('q', e.target.value)}
+            />
+          </div>
+          <ViewToggle table={table} onChange={(next) => setParam('vista', next ? 'tabla' : '')} />
+        </div>
+      </div>
+
+      {!fleet.data ? (
+        <Loading />
+      ) : table ? (
+        <FleetTable vehicles={shown} sort={params.orden} onSort={(value) => setParam('orden', value)} />
+      ) : (
+        <FleetCards vehicles={shown} />
+      )}
     </div>
+  )
+}
+
+function Count({ label, n }: { label: string; n: number }) {
+  return (
+    <span className="inline-flex gap-1">
+      {label}
+      <span className="text-kumo-subtle">{n}</span>
+    </span>
+  )
+}
+
+function ViewToggle({ table, onChange }: { table: boolean; onChange: (table: boolean) => void }) {
+  const button = (isTable: boolean, name: 'tabla' | 'tarjetas', label: string) => (
+    <button
+      type="button"
+      aria-pressed={table === isTable}
+      aria-label={label}
+      title={label}
+      onClick={() => onChange(isTable)}
+      className={cn(
+        'flex size-8 items-center justify-center rounded-md text-kumo-subtle',
+        table === isTable ? 'bg-kumo-base text-kumo-strong shadow-sm ring-1 ring-kumo-line' : 'hover:text-kumo-strong',
+      )}
+    >
+      <Icon name={name} size={18} title={label} />
+    </button>
+  )
+  return (
+    <div role="group" aria-label="Vista" className="flex gap-0.5 rounded-lg bg-kumo-recessed p-0.5">
+      {button(false, 'tarjetas', 'Tarjetas')}
+      {button(true, 'tabla', 'Tabla')}
+    </div>
+  )
+}
+
+function FleetCards({ vehicles }: { vehicles: FleetVehicle[] }) {
+  if (vehicles.length === 0) return <p className="text-kumo-subtle">Ningún vehículo coincide.</p>
+  return (
+    <div className="space-y-6">
+      {bases.map((base) => {
+        const group = vehicles.filter((v) => v.base === base)
+        if (group.length === 0) return null
+        return (
+          <section key={base} aria-label={base}>
+            <h2 className="mb-2 text-xs font-medium text-kumo-subtle">
+              {base} · {group.length} {group.length === 1 ? 'vehículo' : 'vehículos'}
+            </h2>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+              {group.map((vehicle) => (
+                <FleetTile
+                  key={vehicle.id}
+                  href={`/vehiculos/${vehicle.id}`}
+                  plate={vehicle.plate}
+                  model={vehicle.model}
+                  type={vehicle.type}
+                  state={vehicle.state}
+                  health={vehicle.worst_service?.status ?? 'ok'}
+                  note={tileNote(vehicle)}
+                />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function FleetTable({
+  vehicles,
+  sort,
+  onSort,
+}: {
+  vehicles: FleetVehicle[]
+  sort: string
+  onSort: (value: string) => void
+}) {
+  const key = sort.replace(/^-/, '')
+  const compare = SORTS[key]
+  const rows = compare ? [...vehicles].sort((a, b) => (sort.startsWith('-') ? -1 : 1) * compare(a, b)) : vehicles
+
+  const header = (column: string, label: string, className?: string) => (
+    <SortableTh column={column} label={label} sort={sort} defaultSort="estado" onSort={onSort} className={className} />
+  )
+
+  return (
+    <Table>
+      <TableHead>
+        {header('placa', 'Placa')}
+        {header('vehiculo', 'Vehículo')}
+        {header('estado', 'Estado')}
+        {header('servicio', 'Peor servicio')}
+        {header('km', 'Odómetro', 'text-right')}
+        {header('conductor', 'Conductor')}
+        {header('sede', 'Sede')}
+      </TableHead>
+      <TableBody>
+        {vehicles.length === 0 && <EmptyRow colSpan={7}>Ningún vehículo coincide.</EmptyRow>}
+        {rows.map((vehicle) => (
+          <Tr key={vehicle.id}>
+            <Td>
+              <PlateChip plate={vehicle.plate} type={vehicle.type} size="sm" href={`/vehiculos/${vehicle.id}`} />
+            </Td>
+            <Td className="whitespace-normal">
+              {vehicle.make} {vehicle.model} <span className="text-kumo-subtle">· {vehicle.year}</span>
+            </Td>
+            <Td>
+              <VehicleState state={vehicle.state} />
+            </Td>
+            <Td className="whitespace-normal">
+              {vehicle.worst_service ? (
+                <span className="flex items-center gap-2">
+                  <ServiceStatus
+                    status={vehicle.worst_service.status}
+                    detail={serviceDetail(vehicle.worst_service)}
+                    compact
+                  />
+                  <span>
+                    {vehicle.worst_service.kind_label}{' '}
+                    <span className="text-kumo-subtle">· {serviceDetail(vehicle.worst_service)}</span>
+                  </span>
+                </span>
+              ) : (
+                <span className="text-kumo-subtle">—</span>
+              )}
+            </Td>
+            <Td className="text-right">{formatKm(vehicle.odometer_km)}</Td>
+            <Td className="whitespace-normal">
+              {vehicle.driver ? vehicle.driver.name : <span className="text-kumo-subtle">Sin conductor</span>}
+            </Td>
+            <Td>{vehicle.base}</Td>
+          </Tr>
+        ))}
+      </TableBody>
+    </Table>
   )
 }

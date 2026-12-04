@@ -286,3 +286,45 @@ describe("a believable last week", () => {
     });
   }
 });
+
+describe("the demo incidents", () => {
+  test("a truck on the road is stopped by one, and one waits at a base", async ({ db }) => {
+    await seedDemo(db, { today: TODAY, now: NOON });
+
+    expect(
+      rows(
+        db,
+        `SELECT e.id FROM trip_events e JOIN trips t ON t.id = e.trip_id
+         WHERE e.kind = 'incident' AND e.status = 'pending' AND e.severity = 'must_stop' AND t.arrived_at IS NULL`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      rows(db, `SELECT id FROM trip_events WHERE kind = 'incident' AND status = 'pending' AND trip_id IS NULL`),
+    ).toHaveLength(1);
+  });
+
+  test("an ordered incident points at an order of the same vehicle", async ({ db }) => {
+    await seedDemo(db, { today: TODAY, now: NOON });
+
+    const ordered = rows(
+      db,
+      `SELECT e.id, e.vehicle_id = o.vehicle_id AS same FROM trip_events e JOIN work_orders o ON o.id = e.work_order_id
+       WHERE e.status = 'ordered'`,
+    );
+    expect(ordered.length).toBeGreaterThan(0);
+    expect(ordered.every((row) => row.same === 1)).toBe(true);
+  });
+
+  test("an incident on a trip happens during the trip and belongs to its vehicle", async ({ db }) => {
+    await seedDemo(db, { today: TODAY, now: NOON });
+
+    expect(
+      rows(
+        db,
+        `SELECT e.id FROM trip_events e JOIN trips t ON t.id = e.trip_id
+         WHERE e.vehicle_id <> t.vehicle_id OR e.occurred_at < t.departed_at
+            OR (t.arrived_at IS NOT NULL AND COALESCE(e.cleared_at, e.occurred_at) > t.arrived_at)`,
+      ),
+    ).toEqual([]);
+  });
+});
