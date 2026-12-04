@@ -3,14 +3,40 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { useCanManageFleet } from '../auth/context'
 import type { MaintenanceKind, MaintenancePlan, MaintenanceRecord, Vehicle } from '../api/types'
+import { Pagination } from '../components/Pagination'
 import { ConfirmDialog } from '../components/ConfirmButton'
 import { MaintenanceStatusBadge } from '../components/MaintenanceStatusBadge'
 import { NextDue } from '../components/NextDue'
 import { RowAction, RowActionSeparator, RowActions } from '../components/RowActions'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
+import { EmptyRow, LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
 import { Button, Card, ErrorMessage, Input, SectionTitle, Select } from '../components/ui'
 import { formatDate, formatKm, formatMoney } from '../lib/format'
 import { useVehicle } from './vehicleContext'
+import { byText, sortRows, type Comparators } from '../lib/sort'
+
+const STATUS_RANK = { overdue: 0, due_soon: 1, ok: 2 } as const
+
+const PLAN_SORTS: Comparators<MaintenancePlan> = {
+  mantenimiento: (a, b) => byText(a.kind_label, b.kind_label),
+  cada: (a, b) =>
+    (a.interval_km ?? Infinity) - (b.interval_km ?? Infinity) ||
+    (a.interval_months ?? Infinity) - (b.interval_months ?? Infinity),
+  ultimo: (a, b) => a.last_done_on.localeCompare(b.last_done_on),
+  proximo: (a, b) =>
+    (a.next_due_on ?? '9999').localeCompare(b.next_due_on ?? '9999') ||
+    (a.next_due_km ?? Infinity) - (b.next_due_km ?? Infinity),
+  // Lo vencido primero.
+  estado: (a, b) => STATUS_RANK[a.status ?? 'ok'] - STATUS_RANK[b.status ?? 'ok'],
+}
+
+const RECORD_SORTS: Comparators<MaintenanceRecord> = {
+  fecha: (a, b) => a.performed_on.localeCompare(b.performed_on) || a.id - b.id,
+  mantenimiento: (a, b) => byText(a.kind_label, b.kind_label),
+  km: (a, b) => a.odometer_km - b.odometer_km,
+  taller: (a, b) => byText(a.shop, b.shop),
+  costo: (a, b) => Number(a.cost_usd) - Number(b.cost_usd),
+  observaciones: (a, b) => byText(a.notes, b.notes),
+}
 
 type Kind = { value: MaintenanceKind; label: string }
 
@@ -25,6 +51,7 @@ export function VehicleMaintenanceTab() {
   // diálogo se cierra.
   const [deleting, setDeleting] = useState<MaintenancePlan | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [sort, setSort] = useState('')
 
   const plans = useQuery({
     queryKey: plansKey,
@@ -52,11 +79,15 @@ export function VehicleMaintenanceTab() {
       <ErrorMessage error={plans.error ?? applyDefaults.error ?? deletePlan.error} />
       <Table>
         <TableHead>
-          <Th>Mantenimiento</Th>
-          <Th>Cada</Th>
-          <Th>Último</Th>
-          <Th>Próximo</Th>
-          <Th>Estado</Th>
+          {[
+            ['mantenimiento', 'Mantenimiento'],
+            ['cada', 'Cada'],
+            ['ultimo', 'Último'],
+            ['proximo', 'Próximo'],
+            ['estado', 'Estado'],
+          ].map(([column = '', label = '']) => (
+            <SortableTh key={column} column={column} label={label} sort={sort} onSort={setSort} />
+          ))}
           <Th>
             <span className="sr-only">Acciones</span>
           </Th>
@@ -64,7 +95,7 @@ export function VehicleMaintenanceTab() {
         <TableBody>
           {plans.isPending && <LoadingRow colSpan={6} />}
           {plans.data?.length === 0 && <EmptyRow colSpan={6}>Este vehículo no tiene planes.</EmptyRow>}
-          {plans.data?.map((plan) => (
+          {sortRows(plans.data ?? [], sort, PLAN_SORTS).map((plan) => (
             <Tr key={plan.id}>
               <Td className="font-medium">{plan.kind_label}</Td>
               <Td>{describeInterval(plan)}</Td>
@@ -243,7 +274,13 @@ function RecordForm({ vehicle, plan, onDone }: { vehicle: Vehicle; plan: Mainten
       <form onSubmit={handleSubmit} className="space-y-4">
         <ErrorMessage error={save.error} />
         <div className="grid grid-cols-4 gap-4">
-          <Input label="Fecha" type="date" required value={performedOn} onChange={(e) => setPerformedOn(e.target.value)} />
+          <Input
+            label="Fecha"
+            type="date"
+            required
+            value={performedOn}
+            onChange={(e) => setPerformedOn(e.target.value)}
+          />
           <Input
             label="Kilometraje"
             type="number"
@@ -277,7 +314,13 @@ function RecordForm({ vehicle, plan, onDone }: { vehicle: Vehicle; plan: Mainten
   )
 }
 
+// El historial se lee de cinco en cinco: lo reciente primero.
+const HISTORY_PAGE = 5
+
 function RecordHistory({ vehicleId }: { vehicleId: number }) {
+  const [page, setPage] = useState(1)
+  // Por omisión, lo más reciente primero (así lo da la API).
+  const [sort, setSort] = useState('')
   const records = useQuery({
     queryKey: ['maintenance', 'records', vehicleId],
     queryFn: () => api<MaintenanceRecord[]>(`/maintenance/vehicles/${vehicleId}/records`),
@@ -289,28 +332,49 @@ function RecordHistory({ vehicleId }: { vehicleId: number }) {
       <ErrorMessage error={records.error} />
       <Table>
         <TableHead>
-          <Th>Fecha</Th>
-          <Th>Mantenimiento</Th>
-          <Th className="text-right">Kilometraje</Th>
-          <Th>Taller</Th>
-          <Th className="text-right">Costo</Th>
-          <Th>Observaciones</Th>
+          {[
+            ['fecha', 'Fecha', ''],
+            ['mantenimiento', 'Mantenimiento', ''],
+            ['km', 'Kilometraje', 'text-right'],
+            ['taller', 'Taller', ''],
+            ['costo', 'Costo', 'text-right'],
+            ['observaciones', 'Observaciones', ''],
+          ].map(([column = '', label = '', className]) => (
+            <SortableTh
+              key={column}
+              column={column}
+              label={label}
+              sort={sort}
+              defaultSort="-fecha"
+              onSort={(value) => {
+                setSort(value)
+                setPage(1)
+              }}
+              className={className}
+            />
+          ))}
         </TableHead>
         <TableBody>
           {records.isPending && <LoadingRow colSpan={6} />}
           {records.data?.length === 0 && <EmptyRow colSpan={6}>Sin mantenimientos registrados.</EmptyRow>}
-          {records.data?.map((record) => (
-            <Tr key={record.id}>
-              <Td>{formatDate(record.performed_on)}</Td>
-              <Td>{record.kind_label}</Td>
-              <Td className="text-right">{formatKm(record.odometer_km)}</Td>
-              <Td>{record.shop}</Td>
-              <Td className="text-right">{formatMoney(record.cost_usd)}</Td>
-              <Td className="whitespace-normal text-kumo-subtle">{record.notes}</Td>
-            </Tr>
-          ))}
+          {sortRows(records.data ?? [], sort, RECORD_SORTS)
+            .slice((page - 1) * HISTORY_PAGE, page * HISTORY_PAGE)
+            .map((record) => (
+              <Tr key={record.id}>
+                <Td>{formatDate(record.performed_on)}</Td>
+                <Td>{record.kind_label}</Td>
+                <Td className="text-right">{formatKm(record.odometer_km)}</Td>
+                <Td>{record.shop}</Td>
+                <Td className="text-right">{formatMoney(record.cost_usd)}</Td>
+                <Td className="whitespace-normal text-kumo-subtle">{record.notes}</Td>
+              </Tr>
+            ))}
         </TableBody>
       </Table>
+      <Pagination
+        data={records.data && { items: [], total: records.data.length, page, page_size: HISTORY_PAGE }}
+        onChange={setPage}
+      />
     </div>
   )
 }

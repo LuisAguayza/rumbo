@@ -9,10 +9,10 @@
 //
 // El cierre a mano y la llegada del GPS usan el mismo closeTrip.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { toLocalDate } from "../clock.ts";
 import type { Db, Tx } from "../db/index.ts";
-import { drivers, odometer_readings, trip_events, trips, vehicles } from "../db/schema.ts";
+import { ROAD_INCIDENT_KINDS, drivers, odometer_readings, trip_events, trips, vehicles } from "../db/schema.ts";
 import { fail } from "../errors.ts";
 import { assignmentOn } from "./assignments.ts";
 import { fullName, type Driver } from "./drivers.ts";
@@ -102,10 +102,13 @@ export function closeTrip(tx: Tx, trip: Trip, arrivedAt: Date, endKm: number): T
   tx.insert(odometer_readings)
     .values({ vehicle_id: trip.vehicle_id, reading_km: endKm, recorded_at: arrivedAt, source: "trip" })
     .run();
+  const open = and(eq(trip_events.trip_id, trip.id), eq(trip_events.kind, "incident"), isNull(trip_events.cleared_at));
+  // Al llegar, las paradas de vía pendientes quedan cerradas; las mecánicas siguen esperando una decisión.
   tx.update(trip_events)
-    .set({ cleared_at: arrivedAt })
-    .where(and(eq(trip_events.trip_id, trip.id), eq(trip_events.kind, "incident"), isNull(trip_events.cleared_at)))
+    .set({ status: "closed" })
+    .where(and(open, eq(trip_events.status, "pending"), inArray(trip_events.incident_kind, [...ROAD_INCIDENT_KINDS])))
     .run();
+  tx.update(trip_events).set({ cleared_at: arrivedAt }).where(open).run();
   return closed;
 }
 

@@ -1,22 +1,43 @@
 import type { WorkOrder } from '../api/types'
 import { formatDate, formatMoney } from '../lib/format'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from './Table'
+import { WORK_ORDER_DEFAULT_SORT } from '../lib/sort'
+import { EmptyRow, LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Tr } from './Table'
 import { Link, Muted } from './ui'
 import { PriorityLabel, WorkOrderStatusBadge } from './WorkOrderBadges'
 
-export function WorkOrderTable({ orders, showPlate = true }: { orders?: WorkOrder[]; showPlate?: boolean }) {
+export function WorkOrderTable({
+  orders,
+  showPlate = true,
+  sort,
+  onSort,
+}: {
+  orders?: WorkOrder[]
+  showPlate?: boolean
+  sort: string
+  onSort: (sort: string) => void
+}) {
   const columns = showPlate ? 8 : 7
+  const header = (column: string, label: string, className?: string) => (
+    <SortableTh
+      column={column}
+      label={label}
+      sort={sort}
+      defaultSort={WORK_ORDER_DEFAULT_SORT}
+      onSort={onSort}
+      className={className}
+    />
+  )
   return (
     <Table>
       <TableHead>
-        <Th>Orden</Th>
-        {showPlate && <Th>Placa</Th>}
-        <Th>Descripción</Th>
-        <Th>Prioridad</Th>
-        <Th>Mecánico</Th>
-        <Th>Abierta</Th>
-        <Th className="text-right">Total</Th>
-        <Th>Estado</Th>
+        {header('orden', 'Orden')}
+        {showPlate && header('placa', 'Placa')}
+        {header('descripcion', 'Descripción')}
+        {header('prioridad', 'Prioridad')}
+        {header('mecanico', 'Mecánico')}
+        {header('abierta', 'Abierta')}
+        {header('total', 'Total', 'text-right')}
+        {header('estado', 'Estado')}
       </TableHead>
       <TableBody>
         {orders === undefined && <LoadingRow colSpan={columns} />}
@@ -24,9 +45,7 @@ export function WorkOrderTable({ orders, showPlate = true }: { orders?: WorkOrde
         {orders?.map((order) => (
           <Tr key={order.id}>
             <Td>
-              <Link href={`/ordenes/${order.id}`}>
-                {order.code}
-              </Link>
+              <Link href={`/ordenes/${order.id}`}>{order.code}</Link>
             </Td>
             {showPlate && (
               <Td>

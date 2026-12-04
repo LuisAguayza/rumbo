@@ -1,11 +1,11 @@
-import { and, asc, count, desc, eq, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "../app.ts";
 import { FLEET_MANAGERS, requireRole, requireSession } from "../auth.ts";
-import type { Tx } from "../db/index.ts";
-import { maintenance_plans, users, work_orders } from "../db/schema.ts";
+import { users, vehicles, work_orders } from "../db/schema.ts";
 import { fail, validate } from "../errors.ts";
 import {
+  ORDER_SORTS,
   orderListQuery,
   orderParam,
   workOrderCreate,
@@ -13,13 +13,14 @@ import {
   workOrderUpdate,
 } from "../schemas/work-orders.ts";
 import { attachmentsOfOrder, linkToOrder, storeAttachment } from "../services/attachments.ts";
-import { getVehicleOr404 } from "../services/vehicles.ts";
 import { uploadedFile, uploadLimit } from "./attachments.ts";
 import {
+  checkAssignee,
+  checkPlan,
+  createOrder,
   getOrderOr404,
   loadOrderOut,
   MANAGERS,
-  nextNumber,
   orderOut,
   selectOrders,
   transition,
@@ -27,20 +28,6 @@ import {
 
 // Lo que un mecánico puede cambiar en sus propias órdenes.
 const MECHANIC_FIELDS = new Set(["labor_usd", "parts_usd"]);
-
-function checkAssignee(tx: Tx, assigneeId: number | null | undefined): void {
-  if (assigneeId === null || assigneeId === undefined) return;
-  const assignee = tx.select().from(users).where(eq(users.id, assigneeId)).get();
-  if (!assignee || assignee.role !== "mechanic" || !assignee.active) {
-    fail(422, "La orden se asigna a un mecánico activo");
-  }
-}
-
-function checkPlan(tx: Tx, planId: number | null | undefined, vehicleId: number): void {
-  if (planId === null || planId === undefined) return;
-  const plan = tx.select().from(maintenance_plans).where(eq(maintenance_plans.id, planId)).get();
-  if (!plan || plan.vehicle_id !== vehicleId) fail(422, "El plan no corresponde a este vehículo");
-}
 
 /** /api/work-orders: las órdenes del taller. */
 export function workOrderRoutes(): Hono<AppEnv> {
@@ -70,7 +57,7 @@ export function workOrderRoutes(): Hono<AppEnv> {
     const total = db.select({ n: count() }).from(work_orders).where(where).get()?.n ?? 0;
     const rows = selectOrders(db)
       .where(where)
-      .orderBy(desc(work_orders.number))
+      .orderBy(...orderOrder(query.sort, query.dir), desc(work_orders.number))
       .limit(query.page_size)
       .offset((query.page - 1) * query.page_size)
       .all();
@@ -82,21 +69,11 @@ export function workOrderRoutes(): Hono<AppEnv> {
       c.req.valid("json");
     const { user } = c.var;
     const order = c.var.db.transaction((tx) => {
-      const vehicle = getVehicleOr404(tx, data.vehicle_id);
-      if (vehicle.status === "retired") fail(409, "El vehículo está dado de baja");
-      checkAssignee(tx, data.assignee_id);
-      checkPlan(tx, data.plan_id, vehicle.id);
-      // El número sale dentro de la misma transacción que el INSERT.
-      const created = tx
-        .insert(work_orders)
-        .values({
-          number: nextNumber(tx),
-          ...data,
-          ...(laborCents === undefined ? {} : { labor_cents: laborCents }),
-          ...(partsCents === undefined ? {} : { parts_cents: partsCents }),
-        })
-        .returning()
-        .get();
+      const created = createOrder(tx, {
+        ...data,
+        ...(laborCents === undefined ? {} : { labor_cents: laborCents }),
+        ...(partsCents === undefined ? {} : { parts_cents: partsCents }),
+      });
       // Si un archivo no está disponible, el 422 deshace también la orden.
       linkToOrder(tx, attachmentIds, created.id, user);
       return loadOrderOut(tx, created.id);
@@ -169,4 +146,33 @@ export function workOrderRoutes(): Hono<AppEnv> {
   );
 
   return routes;
+}
+
+/** El orden que pide la lista; la más nueva desempata. Prioridad y estado, en su orden natural. */
+function orderOrder(sort: (typeof ORDER_SORTS)[number] | undefined, dir: "asc" | "desc"): SQL[] {
+  const direction = dir === "asc" ? asc : desc;
+  switch (sort) {
+    case undefined:
+      return [];
+    case "number":
+      return [direction(work_orders.number)];
+    case "plate":
+      return [direction(vehicles.plate)];
+    case "description":
+      return [direction(work_orders.description)];
+    case "priority":
+      return [direction(sql`case ${work_orders.priority} when 'high' then 0 when 'medium' then 1 else 2 end`)];
+    case "assignee":
+      return [direction(users.name)];
+    case "opened_at":
+      return [direction(work_orders.opened_at)];
+    case "total":
+      return [direction(sql`${work_orders.labor_cents} + ${work_orders.parts_cents}`)];
+    case "status":
+      return [
+        direction(
+          sql`case ${work_orders.status} when 'open' then 0 when 'in_progress' then 1 when 'completed' then 2 else 3 end`,
+        ),
+      ];
+  }
 }

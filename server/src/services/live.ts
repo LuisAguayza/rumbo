@@ -50,6 +50,10 @@ export function incidentView(event: TripEvent) {
     detail: event.detail,
     delay_minutes: event.delay_minutes,
     occurred_at: event.occurred_at.toISOString(),
+    incident_kind: event.incident_kind,
+    severity: event.severity,
+    status: event.status,
+    source: event.source,
   };
 }
 

@@ -33,16 +33,17 @@ const HOTSPOT_RADIUS_KM = 15;
 const INCIDENT_RATE = 0.0012;
 const HOTSPOT_FACTOR = 5;
 
-// [detalle, demora mínima y máxima en minutos, cuánto avanza mientras dura: 0 detenido]
-type IncidentKind = readonly [detail: string, low: number, high: number, pace: number];
+// [detalle, demora mínima y máxima en minutos, cuánto avanza mientras dura: 0 detenido,
+//  tipo de incidente y gravedad, como los guarda la API]
+type IncidentKind = readonly [detail: string, low: number, high: number, pace: number, kind: string, severity: string];
 const MOUNTAIN_INCIDENTS: readonly IncidentKind[] = [
-  ["Derrumbe en la vía, paso a un carril", 20, 55, 0.0],
-  ["Neblina densa", 10, 25, 0.4],
+  ["Derrumbe en la vía, paso a un carril", 20, 55, 0.0, "road_blocked", "can_continue"],
+  ["Neblina densa", 10, 25, 0.4, "weather", "can_continue"],
 ];
 const ROAD_INCIDENTS: readonly IncidentKind[] = [
-  ["Control policial", 8, 20, 0.0],
-  ["Llanta ponchada", 25, 50, 0.0],
-  ["Parada no programada", 15, 35, 0.0],
+  ["Control policial", 8, 20, 0.0, "roadworks", "can_continue"],
+  ["Llanta ponchada", 25, 50, 0.0, "tire", "must_stop"],
+  ["Parada no programada", 15, 35, 0.0, "long_stop", "can_continue"],
 ];
 
 // Al despachar: horario (hora de Ecuador) y cuántos camiones en ruta busca mantener.
@@ -348,7 +349,7 @@ export class Simulator {
     const rate = INCIDENT_RATE * (hot ? HOTSPOT_FACTOR : 1);
     if (this.rng.random() >= rate * travelled) return;
     const choices = hot ? [...MOUNTAIN_INCIDENTS, ...ROAD_INCIDENTS] : ROAD_INCIDENTS;
-    const [detail, low, high, pace] = this.rng.choice(choices);
+    const [detail, low, high, pace, incidentKind, severity] = this.rng.choice(choices);
     const delayMinutes = this.rng.randint(low, high);
     const place = roads.placeNear(run.road, kmTo);
     const event = (await this.api.call("POST", "/events", {
@@ -357,6 +358,8 @@ export class Simulator {
       place,
       detail,
       delay_minutes: delayMinutes,
+      incident_kind: incidentKind,
+      severity,
     })) as { id: number };
     run.incident = { id: event.id, detail, left: delayMinutes * 60, pace };
     this.say(`${run.plate} reporta ${detail.toLowerCase()} cerca de ${place} (+${delayMinutes} min)`);

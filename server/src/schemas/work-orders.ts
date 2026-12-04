@@ -36,10 +36,15 @@ function amount(field: string) {
 
 export const orderParam = z.object({ order_id: idParam() });
 
+/** Las columnas por las que se ordena la lista; sin `sort`, la más nueva primero. */
+export const ORDER_SORTS = ["number", "plate", "description", "priority", "assignee", "opened_at", "total", "status"] as const;
+
 export const orderListQuery = z.object({
   status: z.enum(WORK_ORDER_STATUSES).optional(),
   // 0 se ignora, como hoy.
   vehicle_id: id.optional(),
+  sort: z.enum(ORDER_SORTS).optional(),
+  dir: z.enum(["asc", "desc"]).default("asc"),
   ...pageQuery,
 });
 

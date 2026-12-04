@@ -1,16 +1,23 @@
-import { Banner, LayerCard, LayerDialog, Meter, cn } from '@cloudflare/kumo'
+import { Banner, Button, LayerCard, Meter, cn } from '@cloudflare/kumo'
 import { WarningIcon } from '@phosphor-icons/react'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import type { LiveEvent, LiveRoad, LiveTrip } from '../api/types'
-import { useAuth } from '../auth/context'
+import { api } from '../api/client'
+import type { IncidentDetail, LiveEvent, LiveRoad, LiveTrip } from '../api/types'
+import { useAuth, useCanManageFleet } from '../auth/context'
 import { Badge } from '../components/Badge'
+import { IncidentDecision } from '../components/IncidentDecision'
+import { ReportIncidentDialog } from '../components/ReportIncidentDialog'
 import { LiveMap } from '../components/LiveMap'
 import { PageHeader } from '../components/PageHeader'
 import { SimulationControl } from '../components/SimulationControl'
-import { EmptyRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
-import { ErrorMessage, Loading, Muted, SectionTitle } from '../components/ui'
+import { EmptyRow, SortableTh, Table, TableBody, TableHead, Td, Tr } from '../components/Table'
+import { ErrorMessage, Link, Loading, Muted, SectionTitle } from '../components/ui'
 import { formatAgo, formatKm, formatTime, formatWeight } from '../lib/format'
-import { vehicleTypeLabels } from '../lib/labels'
+import { isRoad } from '../lib/fleet'
+import { byText, sortRows, type Comparators } from '../lib/sort'
+import { useVehicleOverview } from '../lib/queries'
+import { Icon, IncidentBadge, PlateChip, WearBar } from '../rumbo/components'
 import { heading, lens, orientRoad } from '../lib/liveMap'
 import { useLive, useNow, type Connection } from '../lib/useLive'
 
@@ -40,6 +47,7 @@ export function LivePage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        icon="en-vivo"
         title="En vivo"
         actions={
           <div className="flex flex-wrap items-center gap-3">
@@ -58,7 +66,7 @@ export function LivePage() {
 
       {/* En el teléfono, uno debajo del otro: mapa, viajes, bitácora. Desde lg, los viajes van en
           una columna a la derecha, al lado del mapa y de la bitácora. */}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-y-6">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-y-6">
         <LayerCard className="min-w-0 overflow-hidden lg:col-start-1 lg:row-start-1">
           <LayerCard.Primary className="block p-0">
             <LiveMap
@@ -72,40 +80,43 @@ export function LivePage() {
           </LayerCard.Primary>
         </LayerCard>
 
-        <LayerCard className="lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <LayerCard.Secondary className="justify-between">
-            <h2 className="text-kumo-strong">Viajes en curso</h2>
-            <Muted>por llegada</Muted>
-          </LayerCard.Secondary>
-          <LayerCard.Primary className="block p-0 py-1">
-            {trips.length === 0 && <p className="px-4 py-3 text-kumo-subtle">No hay camiones en ruta.</p>}
-            {trips.map((trip) => (
-              <TripRow
-                key={trip.id}
-                trip={trip}
-                cities={cities}
-                highlighted={trip.id === highlighted}
-                onSelect={open}
-                onHighlight={(t) => setHighlighted(t?.id ?? null)}
-              />
-            ))}
-          </LayerCard.Primary>
-        </LayerCard>
+        {/* Elegido un camión, su panel ocupa el lugar de la lista; al cerrarlo, vuelve la lista. */}
+        {selected ? (
+          <TripPanel
+            trip={selected}
+            roads={roads}
+            events={events}
+            now={now}
+            arrived={!trips.some((t) => t.id === selected.id)}
+            onClose={() => setSelectedId(null)}
+          />
+        ) : (
+          <LayerCard className="lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <LayerCard.Secondary className="justify-between">
+              <h2 className="text-kumo-strong">Viajes en curso</h2>
+              <Muted>por llegada</Muted>
+            </LayerCard.Secondary>
+            <LayerCard.Primary className="block p-0 py-1">
+              {trips.length === 0 && <p className="px-4 py-3 text-kumo-subtle">No hay camiones en ruta.</p>}
+              {trips.map((trip) => (
+                <TripRow
+                  key={trip.id}
+                  trip={trip}
+                  cities={cities}
+                  highlighted={trip.id === highlighted}
+                  onSelect={open}
+                  onHighlight={(t) => setHighlighted(t?.id ?? null)}
+                />
+              ))}
+            </LayerCard.Primary>
+          </LayerCard>
+        )}
 
         <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
           <SectionTitle>Bitácora</SectionTitle>
           <EventTable events={events} />
         </div>
       </div>
-
-      <TripDialog
-        trip={selected}
-        roads={roads}
-        events={events}
-        now={now}
-        onClose={() => setSelectedId(null)}
-        arrived={selected !== null && !trips.some((t) => t.id === selected.id)}
-      />
     </div>
   )
 }
@@ -113,18 +124,30 @@ export function LivePage() {
 // La bitácora muestra los últimos movimientos; la API manda hasta 40.
 const EVENTS_SHOWN = 15
 
+const EVENT_SORTS: Comparators<LiveEvent> = {
+  hora: (a, b) => a.occurred_at.localeCompare(b.occurred_at) || a.id - b.id,
+  camion: (a, b) => byText(a.plate, b.plate),
+  movimiento: (a, b) => byText(withoutPlate(a), withoutPlate(b)),
+}
+
 /** Los últimos movimientos, como las demás tablas de la app: hora, camión, qué pasó. */
 function EventTable({ events }: { events: LiveEvent[] }) {
+  // Por omisión, lo último arriba (así llega). Se ordenan los que se ven.
+  const [sort, setSort] = useState('')
+  const shown = sortRows(events.slice(0, EVENTS_SHOWN), sort, EVENT_SORTS)
+  const header = (column: string, label: string, className: string) => (
+    <SortableTh column={column} label={label} sort={sort} defaultSort="-hora" onSort={setSort} className={className} />
+  )
   return (
     <Table>
       <TableHead>
-        <Th className="w-16">Hora</Th>
-        <Th className="w-28">Camión</Th>
-        <Th>Movimiento</Th>
+        {header('hora', 'Hora', 'w-16')}
+        {header('camion', 'Camión', 'w-28')}
+        {header('movimiento', 'Movimiento', '')}
       </TableHead>
       <TableBody>
         {events.length === 0 && <EmptyRow colSpan={3}>Todavía no hay movimientos.</EmptyRow>}
-        {events.slice(0, EVENTS_SHOWN).map((event) => (
+        {shown.map((event) => (
           <Tr key={event.id}>
             <Td className="text-kumo-subtle tabular-nums">{formatTime(event.occurred_at)}</Td>
             <Td className="font-medium text-kumo-strong">{event.plate}</Td>
@@ -244,7 +267,11 @@ function TripRow({
   )
 }
 
-function TripDialog({
+/**
+ * El camión elegido: su incidente pendiente y qué se hace con él, su mantenimiento y el
+ * viaje. Reemplaza a la lista de viajes mientras está abierto.
+ */
+function TripPanel({
   trip,
   roads,
   events,
@@ -252,29 +279,102 @@ function TripDialog({
   arrived,
   onClose,
 }: {
-  trip: LiveTrip | null
+  trip: LiveTrip
   roads: LiveRoad[]
   events: LiveEvent[]
   now: Date
   arrived: boolean
   onClose: () => void
 }) {
+  const canManage = useCanManageFleet()
+  const [reporting, setReporting] = useState(false)
+  const overview = useVehicleOverview(trip.vehicle_id)
+  const vehicle = overview.data?.vehicle
+  const pending = vehicle?.incident && !isRoad(vehicle.incident.incident_kind) ? vehicle.incident : null
+  const incident = useQuery({
+    queryKey: ['incidents', pending?.id],
+    queryFn: () => api<IncidentDetail>(`/incidents/${pending?.id}`),
+    enabled: pending !== null,
+  })
+  const worst = (overview.data?.services ?? []).slice(0, 3)
+
   return (
-    <LayerDialog.Root open={trip !== null} onOpenChange={(open) => !open && onClose()}>
-      {trip && (
-        <LayerDialog.Content size="sm" closeLabel="Cerrar">
-          <LayerDialog.Title>
-            {trip.plate} · {trip.origin} → {trip.destination}
-          </LayerDialog.Title>
-          <LayerDialog.Description>
-            {vehicleTypeLabels[trip.vehicle_type]} · {trip.driver_name}
-          </LayerDialog.Description>
-          <LayerDialog.Body>
-            <TripDetail trip={trip} roads={roads} events={events} now={now} arrived={arrived} />
-          </LayerDialog.Body>
-        </LayerDialog.Content>
+    <LayerCard
+      aria-label={`${trip.plate} · ${trip.origin} → ${trip.destination}`}
+      className="space-y-5 p-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2>
+            <PlateChip plate={trip.plate} type={trip.vehicle_type} href={`/vehiculos/${trip.vehicle_id}`} />
+          </h2>
+          <p className="mt-1 text-sm text-kumo-subtle">
+            {vehicle ? `${vehicle.make} ${vehicle.model} ${vehicle.year} · ${formatKm(vehicle.odometer_km)} · ` : ''}
+            {trip.driver_name}
+          </p>
+        </div>
+        <Button variant="ghost" size="sm" shape="square" aria-label="Cerrar panel" onClick={onClose}>
+          <Icon name="cerrar" size={18} />
+        </Button>
+      </div>
+
+      {pending && (
+        <div className="space-y-2 rounded-lg bg-kumo-recessed p-4">
+          <IncidentBadge kind={pending.incident_kind} severity={pending.severity} />
+          <p className="text-kumo-strong">{pending.detail}</p>
+          <p className="text-sm text-kumo-subtle">
+            {pending.place} · {formatTime(pending.occurred_at)}
+            {incident.data?.reported_by && ` · ${incident.data.reported_by}`}
+          </p>
+        </div>
       )}
-    </LayerDialog.Root>
+
+      {!pending && vehicle?.work_order && (
+        <div className="flex items-center gap-3 rounded-lg bg-kumo-recessed p-4 text-sm">
+          <Icon name="orden-de-trabajo" size={18} className="text-kumo-subtle" />
+          <span className="min-w-0 flex-1">
+            <Link href={`/ordenes/${vehicle.work_order.id}`}>
+              {vehicle.work_order.code} · {vehicle.work_order.description}
+            </Link>
+            <span className="block text-kumo-subtle">{vehicle.work_order.assignee_name ?? 'Sin mecánico'}</span>
+          </span>
+        </div>
+      )}
+
+      {worst.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-semibold text-kumo-strong">Mantenimiento</h3>
+          {worst.map((service) => (
+            <WearBar
+              key={service.plan_id}
+              service={service}
+              compact
+              icon={service.kind === 'tires' ? 'llanta' : 'desgaste'}
+            />
+          ))}
+        </section>
+      )}
+
+      {pending && incident.data && incident.data.status === 'pending' && canManage && (
+        <IncidentDecision key={incident.data.id} incident={incident.data} />
+      )}
+
+      <div className="rounded-lg bg-kumo-recessed p-4">
+        <TripDetail trip={trip} roads={roads} events={events} now={now} arrived={arrived} />
+      </div>
+
+      {!arrived && (
+        <Button icon={<Icon name="incidente" />} onClick={() => setReporting(true)}>
+          Reportar incidente
+        </Button>
+      )}
+      <ReportIncidentDialog
+        open={reporting}
+        onOpenChange={setReporting}
+        vehicleId={trip.vehicle_id}
+        place={trip.near}
+      />
+    </LayerCard>
   )
 }
 
@@ -320,29 +420,30 @@ function TripDetail({
         </p>
       </div>
 
-      {trip.incidents.map((incident) => (
-        <Banner
-          key={incident.id}
-          variant="alert"
-          icon={<WarningIcon weight="fill" />}
-          title={`${shortIncident(incident.detail)} cerca de ${incident.place} · ${formatTime(incident.occurred_at)}`}
-          description={
-            incident.detail.includes(',')
-              ? `${incident.detail.split(',').slice(1).join(',').trim()}${incident.delay_minutes ? `, unos ${incident.delay_minutes} min de demora` : ''}.`
-              : incident.delay_minutes
-                ? `Unos ${incident.delay_minutes} min de demora.`
-                : undefined
-          }
-        />
-      ))}
+      {/* Los mecánicos van arriba, en el panel, con su decisión; aquí, las demoras de la vía. */}
+      {trip.incidents
+        .filter((incident) => isRoad(incident.incident_kind))
+        .map((incident) => (
+          <Banner
+            key={incident.id}
+            variant="alert"
+            icon={<WarningIcon weight="fill" />}
+            title={`${shortIncident(incident.detail)} cerca de ${incident.place} · ${formatTime(incident.occurred_at)}`}
+            description={
+              incident.detail.includes(',')
+                ? `${incident.detail.split(',').slice(1).join(',').trim()}${incident.delay_minutes ? `, unos ${incident.delay_minutes} min de demora` : ''}.`
+                : incident.delay_minutes
+                  ? `Unos ${incident.delay_minutes} min de demora.`
+                  : undefined
+            }
+          />
+        ))}
 
       <dl className="grid grid-cols-[100px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
         <dt className="text-kumo-subtle">Carga</dt>
         <dd className="text-kumo-strong">
           {trip.cargo} · {formatWeight(trip.weight_kg)}
         </dd>
-        <dt className="text-kumo-subtle">Cliente</dt>
-        <dd className="text-kumo-strong">{trip.client}</dd>
         <dt className="text-kumo-subtle">Salió</dt>
         <dd className="text-kumo-strong">
           {formatTime(trip.departed_at)} de {trip.origin}

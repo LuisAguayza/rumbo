@@ -1,17 +1,13 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "383b760f-c1b9-4e50-be71-27039eee7e66",
+  "id": "63682ef2-cdd7-49f7-ba22-1adefdcd5890",
   "prevIds": [
     "926ae2ab-e844-4d09-923a-cf473c5815d2"
   ],
   "ddl": [
     {
       "name": "assignments",
-      "entityType": "tables"
-    },
-    {
-      "name": "attachments",
       "entityType": "tables"
     },
     {
@@ -110,96 +106,6 @@
     },
     {
       "table": "assignments",
-      "name": "created_at",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "id",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "work_order_id",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "filename",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "content_type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "size_bytes",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "sha256",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "data",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
-      "name": "uploaded_by",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "attachments",
       "name": "created_at",
       "type": "text",
       "notNull": true,
@@ -602,7 +508,7 @@
       "table": "trip_events",
       "name": "trip_id",
       "type": "integer",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -661,6 +567,86 @@
     {
       "table": "trip_events",
       "name": "cleared_at",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "vehicle_id",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "incident_kind",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "severity",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "status",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "source",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "work_order_id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "reported_by",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "trip_events",
+      "name": "resolution",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1207,34 +1193,6 @@
       "entityType": "indexes"
     },
     {
-      "table": "attachments",
-      "name": "ix_attachments_work_order_id",
-      "columns": [
-        {
-          "value": "work_order_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "attachments",
-      "name": "ix_attachments_uploaded_by",
-      "columns": [
-        {
-          "value": "uploaded_by",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
       "table": "maintenance_plans",
       "name": "ix_maintenance_plans_vehicle_id",
       "columns": [
@@ -1324,6 +1282,38 @@
       "columns": [
         {
           "value": "occurred_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "trip_events",
+      "name": "ix_trip_events_vehicle_id",
+      "columns": [
+        {
+          "value": "vehicle_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "trip_events",
+      "name": "ix_trip_events_kind_status",
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        },
+        {
+          "value": "status",
           "isExpression": false
         }
       ],
@@ -1437,36 +1427,6 @@
       "entityType": "fks"
     },
     {
-      "table": "attachments",
-      "name": "fk_attachments_work_order_id_work_orders_id_fk",
-      "columns": [
-        "work_order_id"
-      ],
-      "tableTo": "work_orders",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "attachments",
-      "name": "fk_attachments_uploaded_by_users_id_fk",
-      "columns": [
-        "uploaded_by"
-      ],
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
       "table": "maintenance_plans",
       "name": "fk_maintenance_plans_vehicle_id_vehicles_id_fk",
       "columns": [
@@ -1553,6 +1513,36 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "trip_events",
+      "name": "fk_trip_events_vehicle_id_vehicles_id_fk",
+      "columns": [
+        "vehicle_id"
+      ],
+      "tableTo": "vehicles",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "trip_events",
+      "name": "fk_trip_events_work_order_id_work_orders_id_fk",
+      "columns": [
+        "work_order_id"
+      ],
+      "tableTo": "work_orders",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
       "nameExplicit": false,
       "entityType": "fks"
     },
@@ -1658,15 +1648,6 @@
     {
       "table": "assignments",
       "name": "assignments_pk",
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "attachments",
-      "name": "attachments_pk",
       "columns": [
         "id"
       ],

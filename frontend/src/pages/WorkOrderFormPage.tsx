@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { InputArea } from '@cloudflare/kumo'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/client'
@@ -141,7 +142,14 @@ export function WorkOrderFormPage() {
             ]}
           />
         </div>
-        <Input label="Descripción" required value={description} onChange={(e) => setDescription(e.target.value)} />
+        <InputArea
+          label="Descripción"
+          required
+          rows={4}
+          maxLength={500}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
         <div className="grid grid-cols-2 gap-4">
           <Select
             label="Prioridad"

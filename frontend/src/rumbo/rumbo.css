@@ -1,0 +1,81 @@
+/* Los componentes de Rumbo (src/rumbo/components.tsx), sobre las variables de Kumo.
+   Ningún color propio: los estados son alias de los colores de Kumo. */
+
+:root {
+  --rumbo-servicio-al-dia: var(--color-kumo-success);
+  --rumbo-servicio-por-vencer: var(--color-kumo-warning);
+  --rumbo-servicio-vencido: var(--color-kumo-danger);
+}
+
+/* En la capa de componentes: una clase de Tailwind en el mismo elemento (whitespace-normal,
+   max-w-full) gana, como con los componentes de Kumo. */
+@layer components {
+.rb-icon { flex: none; }
+
+/* Chips: la forma del Badge de Kumo (redondo, text-xs, medium) con un ícono. */
+.rb-chip { display: inline-flex; align-items: center; gap: 4px; width: fit-content; white-space: nowrap; border-radius: 9999px; padding: 2px 8px 2px 6px; font-size: 12px; line-height: 16px; font-weight: 500; }
+.rb-chip-md { font-size: 13px; line-height: 18px; padding: 3px 10px 3px 8px; }
+.rb-chip-compact { padding: 3px; }
+.rb-chip-detail { color: var(--text-color-kumo-subtle); font-weight: 400; }
+.rb-state-operativo, .rb-service-al-dia { color: var(--text-color-kumo-success); background: var(--color-kumo-success-tint); }
+.rb-state-en-ruta { color: var(--text-color-kumo-info); background: var(--color-kumo-info-tint); }
+.rb-state-en-taller, .rb-service-por-vencer { color: var(--text-color-kumo-badge-orange-subtle); background: var(--color-kumo-warning-tint); }
+.rb-state-detenido, .rb-service-vencido, .rb-incident-mecanico { color: var(--text-color-kumo-danger); background: var(--color-kumo-danger-tint); }
+.rb-state-baja, .rb-incident-via { color: var(--text-color-kumo-badge-neutral-subtle); background: var(--color-kumo-fill); }
+.rb-severity-out_of_service { color: var(--text-color-kumo-inverse); background: var(--color-kumo-badge-red); }
+.rb-severity-out_of_service .rb-chip-detail { color: inherit; opacity: .85; }
+
+/* Tinta: un ícono o un texto corto en el color de un estado, siempre con su palabra o tooltip. */
+.rb-ink-operativo, .rb-ink-al-dia { color: var(--text-color-kumo-success); }
+.rb-ink-en-ruta { color: var(--text-color-kumo-info); }
+.rb-ink-en-taller, .rb-ink-por-vencer { color: var(--text-color-kumo-badge-orange-subtle); }
+.rb-ink-detenido, .rb-ink-vencido { color: var(--text-color-kumo-danger); }
+.rb-ink-baja { color: var(--text-color-kumo-subtle); }
+
+/* Placa */
+.rb-plate-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--text-color-kumo-strong); text-decoration: none; vertical-align: middle; }
+.rb-plate-type { color: var(--text-color-kumo-subtle); }
+.rb-plate { display: inline-flex; flex-direction: column; align-items: center; background: var(--color-kumo-base); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--color-kumo-interact); padding: 1px 6px; }
+.rb-plate-number { font-size: 13px; line-height: 16px; font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
+.rb-plate-sm .rb-plate { padding: 0 5px; }
+.rb-plate-sm .rb-plate-number { font-size: 12px; }
+.rb-plate-lg .rb-plate { padding: 3px 12px 5px; border-radius: 6px; }
+.rb-plate-lg .rb-plate-number { font-size: 22px; line-height: 26px; letter-spacing: .08em; }
+.rb-plate-country { font-size: 8px; line-height: 10px; letter-spacing: .24em; font-weight: 600; color: var(--text-color-kumo-subtle); }
+.rb-plate-link:hover .rb-plate, .rb-plate-link:focus-visible .rb-plate { background: var(--color-kumo-tint); }
+.rb-plate-link:focus-visible { outline: 2px solid var(--color-kumo-focus); outline-offset: 2px; border-radius: 4px; }
+
+/* Desgaste: la forma del Meter de Kumo, lleno con lo gastado del intervalo. */
+.rb-wear { display: grid; gap: 6px; min-width: 0; }
+.rb-wear-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; line-height: 18px; }
+.rb-wear-label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-color-kumo-default); font-weight: 500; min-width: 0; }
+.rb-wear-label .rb-icon { color: var(--text-color-kumo-subtle); }
+.rb-wear-summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-color-kumo-subtle); white-space: nowrap; }
+.rb-wear-al-dia .rb-wear-summary .rb-icon { color: var(--text-color-kumo-success); }
+.rb-wear-por-vencer .rb-wear-summary { color: var(--text-color-kumo-badge-orange-subtle); }
+.rb-wear-vencido .rb-wear-summary { color: var(--text-color-kumo-danger); font-weight: 600; }
+.rb-wear-track { position: relative; height: 8px; border-radius: 9999px; background: var(--color-kumo-fill); overflow: hidden; }
+.rb-wear-fill { height: 100%; border-radius: inherit; background: var(--rumbo-servicio-al-dia); transition: width .3s ease-out; }
+.rb-wear-por-vencer .rb-wear-fill { background: var(--rumbo-servicio-por-vencer); }
+.rb-wear-vencido .rb-wear-fill { background: var(--rumbo-servicio-vencido); }
+.rb-wear-compact { gap: 4px; }
+.rb-wear-compact .rb-wear-track { height: 6px; }
+
+/* Tarjeta de la flota: un vehículo. Sin bordes de énfasis: el estado tiñe toda la tarjeta. */
+.rb-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 12px 12px; text-align: left; border-radius: 8px; background: var(--color-kumo-base); box-shadow: 0 0 0 1px var(--color-kumo-line); color: var(--text-color-kumo-default); text-decoration: none; }
+.rb-tile:hover { background: var(--color-kumo-tint); }
+.rb-tile:focus-visible { outline: 2px solid var(--color-kumo-focus); outline-offset: 2px; }
+.rb-tile-en-taller { background: linear-gradient(var(--color-kumo-warning-tint), var(--color-kumo-warning-tint)), var(--color-kumo-base); }
+.rb-tile-detenido { background: linear-gradient(var(--color-kumo-danger-tint), var(--color-kumo-danger-tint)), var(--color-kumo-base); }
+.rb-tile-baja { opacity: .6; }
+.rb-tile-top { display: flex; width: 100%; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.rb-tile-type { color: var(--text-color-kumo-subtle); }
+.rb-tile-marks { display: inline-flex; gap: 4px; }
+.rb-tile-plate { font-size: 14px; line-height: 18px; font-weight: 700; letter-spacing: .04em; color: var(--text-color-kumo-strong); }
+.rb-tile-model { font-size: 12px; line-height: 16px; color: var(--text-color-kumo-subtle); }
+.rb-tile-note { font-size: 12px; line-height: 16px; margin-top: 4px; color: var(--text-color-kumo-default); }
+
+/* Cifras: el número grande y su unidad al lado. Sin tabular-nums: con Schibsted, el punto
+   de los miles se ensancha. */
+.rb-figure { font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-color-kumo-strong); }
+}

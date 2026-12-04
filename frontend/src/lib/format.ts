@@ -4,21 +4,6 @@ const TIME_ZONE = 'America/Guayaquil'
 
 const kmFormat = new Intl.NumberFormat('es-EC', { maximumFractionDigits: 0 })
 const moneyFormat = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' })
-const dateFormat = new Intl.DateTimeFormat('es-EC', {
-  timeZone: TIME_ZONE,
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-})
-const dateTimeFormat = new Intl.DateTimeFormat('es-EC', {
-  timeZone: TIME_ZONE,
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-})
 
 export function formatKm(km: number): string {
   return `${kmFormat.format(km)} km`
@@ -28,20 +13,31 @@ export function formatMoney(amount: string | number): string {
   return moneyFormat.format(Number(amount))
 }
 
-/** 06/03/2026 */
-export function formatDate(value: string | null | undefined): string {
-  if (!value) return '—'
+// Los meses abreviados, sin punto: «08 ago 2026». Escritos a mano para que no dependan
+// de la versión de ICU del navegador (unas ponen «ago.», otras «sept»).
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+const ymdFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** El día de Ecuador de una fecha o fecha-hora, como YYYY-MM-DD. */
+function ecuadorDay(value: string): string {
   // Una fecha sin hora ya es un día de Ecuador. Con Date se leería como medianoche
   // UTC, que en Ecuador todavía es el día anterior.
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (day) return `${day[3]}/${day[2]}/${day[1]}`
-  return dateFormat.format(new Date(value))
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  return ymdFormat.format(new Date(value))
 }
 
-/** 06/03/2026, 10:30 */
+/** 06 mar 2026 */
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const [year, month, day] = ecuadorDay(value).split('-')
+  return `${day} ${MONTHS[Number(month) - 1]} ${year}`
+}
+
+/** 06 mar 2026, 10:30 */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
-  return dateTimeFormat.format(new Date(value))
+  return `${formatDate(value)}, ${formatTime(value)}`
 }
 
 /** Fecha de hoy en Ecuador, como AAAA-MM-DD (sirve para comparar con fechas de la API). */

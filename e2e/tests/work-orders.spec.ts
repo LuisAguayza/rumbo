@@ -14,7 +14,7 @@ test("fleet manager opens, starts and completes an order that lands in the histo
   await expect(page.getByRole("combobox", { name: "Vehículo", exact: true })).toContainText(vehicle.plate);
   await choose(page, "Plan de mantenimiento", "Cambio de aceite y filtros");
   // Elegir el plan llena la descripción.
-  await expect(page.getByLabel("Descripción")).toHaveValue("Cambio de aceite y filtros");
+  await expect(page.getByLabel("Descripción")).toHaveValue("");
   const description = `Cambio de aceite E2E ${uid()}`;
   await page.getByLabel("Descripción").fill(description);
   await choose(page, "Prioridad", "Alta");

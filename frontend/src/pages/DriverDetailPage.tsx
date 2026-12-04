@@ -10,8 +10,9 @@ import { DescriptionItem, DescriptionList } from '../components/DescriptionList'
 import { LicenseBadge } from '../components/LicenseBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PAGE_SIZE, Pagination } from '../components/Pagination'
-import { EmptyRow, LoadingRow, Table, TableBody, TableHead, Td, Th, Tr } from '../components/Table'
+import { EmptyRow, LoadingRow, SortableTh, Table, TableBody, TableHead, Td, Tr } from '../components/Table'
 import { TripTable } from '../components/TripTable'
+import { ASSIGNMENT_SORTS, TRIP_SORTS, apiSort, sortRows } from '../lib/sort'
 import { Card, ErrorMessage, Link, LinkButton, Loading, SectionTitle } from '../components/ui'
 import { formatDate } from '../lib/format'
 
@@ -42,9 +43,7 @@ export function DriverDetailPage() {
       />
       <Card>
         <DescriptionList>
-          <DescriptionItem label="Cédula">
-            {d.cedula}
-          </DescriptionItem>
+          <DescriptionItem label="Cédula">{d.cedula}</DescriptionItem>
           <DescriptionItem label="Teléfono">{d.phone || '—'}</DescriptionItem>
           <DescriptionItem label="Licencia">Tipo {d.license_type}</DescriptionItem>
           <DescriptionItem label="Vence">{formatDate(d.license_expires_on)}</DescriptionItem>
@@ -62,6 +61,7 @@ function DriverAssignments({ driverId }: { driverId: number }) {
     queryKey: ['drivers', driverId, 'assignments'],
     queryFn: () => api<Assignment[]>(`/drivers/${driverId}/assignments`),
   })
+  const [sort, setSort] = useState('')
 
   return (
     <div className="space-y-3">
@@ -69,19 +69,21 @@ function DriverAssignments({ driverId }: { driverId: number }) {
       <ErrorMessage error={assignments.error} />
       <Table>
         <TableHead>
-          <Th>Placa</Th>
-          <Th>Desde</Th>
-          <Th>Hasta</Th>
+          {[
+            ['placa', 'Placa'],
+            ['desde', 'Desde'],
+            ['hasta', 'Hasta'],
+          ].map(([column = '', label = '']) => (
+            <SortableTh key={column} column={column} label={label} sort={sort} onSort={setSort} />
+          ))}
         </TableHead>
         <TableBody>
           {assignments.isPending && <LoadingRow colSpan={3} />}
           {assignments.data?.length === 0 && <EmptyRow colSpan={3}>Nunca tuvo un vehículo asignado.</EmptyRow>}
-          {assignments.data?.map((assignment) => (
+          {sortRows(assignments.data ?? [], sort, ASSIGNMENT_SORTS).map((assignment) => (
             <Tr key={assignment.id}>
               <Td>
-                <Link href={`/vehiculos/${assignment.vehicle_id}`}>
-                  {assignment.plate}
-                </Link>
+                <Link href={`/vehiculos/${assignment.vehicle_id}`}>{assignment.plate}</Link>
               </Td>
               <Td>{formatDate(assignment.starts_on)}</Td>
               <Td>{assignment.ends_on ? formatDate(assignment.ends_on) : 'Vigente'}</Td>
@@ -95,9 +97,13 @@ function DriverAssignments({ driverId }: { driverId: number }) {
 
 function DriverTrips({ driverId }: { driverId: number }) {
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('')
   const trips = useQuery({
-    queryKey: ['trips', { driver: driverId }, page],
-    queryFn: () => api<Page<Trip>>('/trips', { params: { driver_id: driverId, page, page_size: PAGE_SIZE } }),
+    queryKey: ['trips', { driver: driverId }, sort, page],
+    queryFn: () =>
+      api<Page<Trip>>('/trips', {
+        params: { driver_id: driverId, ...apiSort(sort, TRIP_SORTS), page, page_size: PAGE_SIZE },
+      }),
     placeholderData: keepPreviousData,
   })
 
@@ -106,7 +112,15 @@ function DriverTrips({ driverId }: { driverId: number }) {
       <SectionTitle>Viajes</SectionTitle>
       <ErrorMessage error={trips.error} />
       <div>
-        <TripTable trips={trips.data?.items} show="driver" />
+        <TripTable
+          trips={trips.data?.items}
+          show="driver"
+          sort={sort}
+          onSort={(value) => {
+            setSort(value)
+            setPage(1)
+          }}
+        />
         <Pagination data={trips.data} onChange={setPage} />
       </div>
     </div>

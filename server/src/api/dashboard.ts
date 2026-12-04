@@ -6,6 +6,7 @@ import { localToday } from "../clock.ts";
 import type { Db } from "../db/index.ts";
 import { assignments, vehicles } from "../db/schema.ts";
 import { DUE_SOON_DAYS, DUE_SOON_KM, fleetPlans } from "../services/maintenance.ts";
+import { navCounts, today } from "../services/today.ts";
 
 const MAINTENANCE_LIMIT = 15;
 
@@ -32,8 +33,8 @@ export function dashboardRoutes(): Hono<AppEnv> {
   routes.get("/", requireSession, (c) => {
     const { db, user } = c.var;
     const maintenance = maintenanceAlerts(db);
-    // El mecánico ve solo lo que le toca: el mantenimiento.
-    if (user.role === "mechanic") return c.json({ maintenance });
+    // El mecánico ve solo lo que le toca: el mantenimiento y el taller.
+    if (user.role === "mechanic") return c.json({ maintenance, ...today(db, localToday(), user.role) });
 
     // Ordenado por estado, para que las claves salgan siempre igual.
     const counts = db
@@ -58,8 +59,12 @@ export function dashboardRoutes(): Hono<AppEnv> {
       maintenance,
       vehicles_by_status: Object.fromEntries(counts.map((row) => [row.status, row.n])),
       vehicles_without_driver: withoutDriver,
+      ...today(db, localToday(), user.role),
     });
   });
+
+  // Los números del menú lateral.
+  routes.get("/counts", requireSession, (c) => c.json(navCounts(c.var.db, localToday(), c.var.user)));
 
   return routes;
 }

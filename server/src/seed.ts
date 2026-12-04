@@ -6,7 +6,7 @@
 // Como programa, rehace la base desde cero: borra el archivo, migra y siembra.
 
 import fs from "node:fs";
-import { count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { hashPassword } from "./auth.ts";
 import { addDays, daysBetween, localToday, utcNow } from "./clock.ts";
@@ -37,7 +37,7 @@ import { roundHalfEven } from "./round.ts";
 import { pickCargo } from "./services/cargo.ts";
 import { checkDigit } from "./services/cedula.ts";
 import { addMonths, DEFAULT_PLANS, KINDS } from "./services/maintenance.ts";
-import { destinationsFrom, ROUTE_WEIGHTS } from "./services/roads.ts";
+import { destinationsFrom, placeNear, road, ROUTE_WEIGHTS } from "./services/roads.ts";
 
 export const DEMO_PASSWORD = "rumbo2026";
 
@@ -200,6 +200,8 @@ export async function seedDemo(db: Db, at: { today: string; now: Date }): Promis
     const mechanics = seeded.filter((u) => u.role === "mechanic");
     seedWorkOrders(tx, rng, today, now, fleet, records, mechanics);
     seedTrips(tx, rng, today, now, fleet, history);
+    // Con su propio generador: los incidentes no cambian nada de lo sembrado antes.
+    seedIncidents(tx, createRng(2027), today, now);
   });
   return summarize(db);
 }
@@ -883,6 +885,163 @@ function seedTrips(tx: Tx, rng: Rng, today: string, now: Date, fleet: Vehicle[],
     }
   }
   for (const part of chunks(rows)) tx.insert(trips).values(part).run();
+}
+
+// ---------------------------------------------------------------------------
+// Incidentes
+
+// [tipo, detalle, demora mínima y máxima en minutos]: paradas que el GPS ya despejó,
+// en viajes de las dos últimas semanas.
+const ROAD_STOPS = [
+  ["road_blocked", "Derrumbe en la vía, paso a un carril", 30, 70],
+  ["weather", "Neblina densa", 10, 25],
+  ["roadworks", "Control policial", 8, 20],
+  ["no_signal", "Sin señal GPS", 10, 15],
+  ["long_stop", "Parada no programada", 20, 35],
+] as const;
+
+/**
+ * Unos diez incidentes: cinco paradas de vía ya cerradas, uno cerrado sin orden, dos
+ * que abrieron una orden de las que siguen abiertas, y dos por decidir: uno que
+ * detuvo a un camión en ruta y otro en la base. Lee lo ya sembrado; no lo cambia.
+ */
+function seedIncidents(tx: Tx, rng: Rng, today: string, now: Date): void {
+  const manager = tx.select().from(users).where(eq(users.role, "fleet_manager")).get();
+  const recent = tx
+    .select({ trip: trips, first_name: drivers.first_name, last_name: drivers.last_name })
+    .from(trips)
+    .innerJoin(drivers, eq(drivers.id, trips.driver_id))
+    .where(and(isNotNull(trips.arrived_at), gte(trips.departed_at, atLocal(addDays(today, -14), 0))))
+    .orderBy(asc(trips.departed_at), asc(trips.id))
+    .all();
+  const rows: (typeof trip_events.$inferInsert)[] = [];
+  // Un momento del viaje y el lugar de la carretera por donde iba entonces.
+  const during = (trip: typeof trips.$inferSelect, low: number, high: number): [Date, string] => {
+    const end = (trip.arrived_at ?? now).getTime();
+    const share = rng.uniform(low, high);
+    const at = new Date(trip.departed_at.getTime() + (end - trip.departed_at.getTime()) * share);
+    const r = road(trip.origin, trip.destination);
+    return [at, r ? placeNear(r, r.km * share) : trip.destination];
+  };
+
+  // Las paradas de vía: el GPS las reporta y las despeja.
+  for (const [kind, detail, low, high] of ROAD_STOPS) {
+    const { trip } = rng.choice(recent);
+    const [occurred, place] = during(trip, 0.2, 0.6);
+    const delay = rng.randint(low, high);
+    rows.push({
+      vehicle_id: trip.vehicle_id,
+      trip_id: trip.id,
+      kind: "incident",
+      occurred_at: occurred,
+      place,
+      detail,
+      delay_minutes: delay,
+      cleared_at: new Date(Math.min(occurred.getTime() + delay * MINUTE_MS, (trip.arrived_at as Date).getTime())),
+      incident_kind: kind,
+      severity: "can_continue",
+      status: "closed",
+      source: "gps",
+    });
+  }
+
+  // Uno cerrado sin orden: se enfrió y siguió.
+  const cooled = rng.choice(recent);
+  const [cooledAt, cooledPlace] = during(cooled.trip, 0.3, 0.5);
+  rows.push({
+    vehicle_id: cooled.trip.vehicle_id,
+    trip_id: cooled.trip.id,
+    kind: "incident",
+    occurred_at: cooledAt,
+    place: cooledPlace,
+    detail: "Motor sobrecalentado en la subida",
+    cleared_at: new Date(cooledAt.getTime() + 35 * MINUTE_MS),
+    incident_kind: "overheating",
+    severity: "can_continue",
+    status: "closed",
+    source: "driver",
+    reported_by: `${cooled.first_name} ${cooled.last_name}`,
+    resolution: "Se enfrió en la parada y siguió; revisar el refrigerante en el próximo servicio",
+  });
+
+  // Dos que abrieron una de las órdenes que siguen abiertas, sin plan (reparaciones).
+  const open = tx
+    .select({ order: work_orders, base: vehicles.base })
+    .from(work_orders)
+    .innerJoin(vehicles, eq(vehicles.id, work_orders.vehicle_id))
+    .where(and(inArray(work_orders.status, ["open", "in_progress"]), isNull(work_orders.plan_id)))
+    .orderBy(asc(work_orders.number))
+    .all()
+    .slice(0, 2);
+  open.forEach(({ order, base }, i) => {
+    rows.push({
+      vehicle_id: order.vehicle_id,
+      kind: "incident",
+      occurred_at: minusMinutes(order.opened_at, rng.randint(30, 90)),
+      place: `Base ${base}`,
+      detail: order.description,
+      incident_kind: i === 0 ? "mechanical" : "electrical",
+      severity: i === 0 ? "must_stop" : "can_continue",
+      status: "ordered",
+      source: "manager",
+      reported_by: manager?.name ?? "",
+      work_order_id: order.id,
+    });
+  });
+
+  // Por decidir: un camión en ruta que tuvo que parar.
+  const onTheRoad = tx
+    .select({ trip: trips, first_name: drivers.first_name, last_name: drivers.last_name })
+    .from(trips)
+    .innerJoin(drivers, eq(drivers.id, trips.driver_id))
+    .where(isNull(trips.arrived_at))
+    .orderBy(asc(trips.id))
+    .get();
+  if (onTheRoad) {
+    const { trip } = onTheRoad;
+    const [occurred, place] = during(trip, 0.6, 0.8);
+    rows.push({
+      vehicle_id: trip.vehicle_id,
+      trip_id: trip.id,
+      kind: "incident",
+      occurred_at: occurred,
+      place,
+      detail: "Frenos sobrecalentados. Olor a quemado y pedal largo al bajar; el conductor detuvo el camión",
+      incident_kind: "overheating",
+      severity: "must_stop",
+      status: "pending",
+      source: "driver",
+      reported_by: `${onTheRoad.first_name} ${onTheRoad.last_name}`,
+    });
+  }
+
+  // Y uno en la base, que puede seguir: un camión que hoy no ha salido.
+  const busy = new Set(rows.filter((r) => r.status === "pending").map((r) => r.vehicle_id));
+  const idle = tx
+    .select()
+    .from(vehicles)
+    .where(eq(vehicles.status, "active"))
+    .orderBy(asc(vehicles.plate))
+    .all()
+    .find((v) => !busy.has(v.id) && !tx.select().from(trips).where(and(eq(trips.vehicle_id, v.id), isNull(trips.arrived_at))).get());
+  if (idle) {
+    rows.push({
+      vehicle_id: idle.id,
+      kind: "incident",
+      occurred_at: minusMinutes(now, rng.randint(60, 180)),
+      place: `Base ${idle.base}`,
+      detail: "Stop derecho no prende",
+      incident_kind: "electrical",
+      severity: "can_continue",
+      status: "pending",
+      source: "mechanic",
+      reported_by: "",
+    });
+  }
+
+  // En el orden en que ocurrieron: los ids siguen al tiempo, como si se hubieran reportado así.
+  rows.sort((a, b) => (a.occurred_at as Date).getTime() - (b.occurred_at as Date).getTime());
+  if (rows.length) tx.insert(trip_events).values(rows).run();
 }
 
 // SQLite limita cuántos parámetros lleva una consulta: los inserts grandes van por partes.

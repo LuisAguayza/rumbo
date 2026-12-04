@@ -11,7 +11,6 @@ import { dropDb, seededDb, test } from "./helpers.ts";
 const NO_DEMO_DATA: Record<string, string> = {
   sessions: "se crean al iniciar sesión",
   trip_positions: "las manda el GPS (o el simulador) con la app andando",
-  trip_events: "los genera el GPS (o el simulador) con la app andando",
   attachments: "los suben las personas desde la app",
 };
 

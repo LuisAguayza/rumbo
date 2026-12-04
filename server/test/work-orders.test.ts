@@ -153,6 +153,25 @@ test("list is paginated newest first", async ({ db, client, login }) => {
   expect(ids(rest.items)).toEqual([orders[0].id]);
 });
 
+test("the list sorts by any column, newest first breaking ties", async ({ db, client, login }) => {
+  login("jefe@rumbo.ec", { role: "fleet_manager" });
+  const truck = makeTruck(db);
+  const other = makeOtherTruck(db);
+  const low = await createOrder(client, other.id, { priority: "low", description: "Cambiar foco" });
+  const high = await createOrder(client, truck.id, { priority: "high", description: "Revisar frenos" });
+  const medium = await createOrder(client, truck.id, { priority: "medium", description: "Ajustar espejo" });
+
+  const sorted = async (query: Record<string, string>) => ids((await client.get("/api/work-orders", { query })).body.items);
+
+  expect(await sorted({})).toEqual([medium.id, high.id, low.id]);
+  expect(await sorted({ sort: "priority" })).toEqual([high.id, medium.id, low.id]);
+  expect(await sorted({ sort: "priority", dir: "desc" })).toEqual([low.id, medium.id, high.id]);
+  expect(await sorted({ sort: "plate" })).toEqual([medium.id, high.id, low.id]);
+  expect(await sorted({ sort: "description" })).toEqual([medium.id, low.id, high.id]);
+  expect(await sorted({ sort: "number" })).toEqual([low.id, high.id, medium.id]);
+  expect((await client.get("/api/work-orders", { query: { sort: "color" } })).status).toBe(422);
+});
+
 test("mechanic works their order but cannot cancel it", async ({ db, config, client, login, makeUser }) => {
   login("jefe@rumbo.ec", { role: "fleet_manager" });
   const mechanic = makeMechanic(makeUser);

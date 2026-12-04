@@ -70,7 +70,9 @@ export function Select({ options, value, onChange, className, ...props }: Select
   return (
     <div
       className={cn(
-        'relative [&_input[aria-hidden=true]]:absolute! [&_input[aria-hidden=true]]:top-full! [&_input[aria-hidden=true]]:left-4!',
+        'relative min-w-0 [&_input[aria-hidden=true]]:absolute! [&_input[aria-hidden=true]]:top-full! [&_input[aria-hidden=true]]:left-4!',
+        // En una celda de grilla el campo no crece más que ella: el texto largo se corta.
+        '[&_button]:w-full [&_button]:min-w-0 [&_button_span]:truncate',
         className,
       )}
     >

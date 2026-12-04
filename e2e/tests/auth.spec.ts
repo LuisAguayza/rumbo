@@ -10,7 +10,7 @@ test("logs in through the form and logs out", async ({ page }) => {
 
   // Vuelve a donde quería ir.
   await expect(page).toHaveURL(/\/vehiculos$/);
-  await expect(page.getByRole("heading", { name: "Vehículos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Vehículos", exact: true })).toBeVisible();
   await expect(page.getByText(USERS.admin.role, { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Cerrar sesión" }).click();

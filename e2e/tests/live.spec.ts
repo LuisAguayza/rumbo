@@ -53,3 +53,28 @@ test("a trip closed by hand leaves the live view at once @node-only", async ({ p
   await api(page, "POST", `/trips/${trip.id}/close`, { arrived_at: new Date().toISOString(), end_km: 10190 });
   await expect(row).toHaveCount(0);
 });
+
+test("a trip opens its panel in place of the list, and closing brings the list back", async ({ page, fleet }) => {
+  const { vehicle, driver } = await fleet.vehicleWithDriver();
+  await login(page, "fleet");
+  const trip = await api<LiveTrip>(page, "POST", "/trips", {
+    vehicle_id: vehicle.id,
+    driver_id: driver.id,
+    origin: "Cuenca",
+    destination: "Machala",
+    departed_at: new Date().toISOString(),
+  });
+  try {
+    await page.goto("/en-vivo");
+    await page.getByRole("button", { name: new RegExp(`${vehicle.plate} · desde Cuenca`) }).click();
+
+    await expect(page.getByRole("heading", { name: "Viajes en curso" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Su mantenimiento" }).or(page.getByText(/Llega/).first())).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reportar incidente" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Cerrar panel" }).click();
+    await expect(page.getByRole("heading", { name: "Viajes en curso" })).toBeVisible();
+  } finally {
+    await api(page, "POST", `/trips/${trip.id}/close`, { arrived_at: new Date().toISOString(), end_km: 10190 });
+  }
+});

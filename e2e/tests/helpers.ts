@@ -53,9 +53,12 @@ export function ecuadorDate(days = 0): string {
 }
 
 /** AAAA-MM-DD → DD/MM/AAAA, como la muestra la app. */
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** Una fecha como la muestra la app: «08 ago 2026». */
 export function displayDate(isoDate: string): string {
   const [y, m, d] = isoDate.split("-");
-  return `${d}/${m}/${y}`;
+  return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
 }
 
 /**

@@ -13,10 +13,15 @@ const base = z.enum(BASES);
 
 export const driverParam = z.object({ driver_id: idParam() });
 
+/** Las columnas por las que se ordena la lista; sin `sort`, por apellido. */
+export const DRIVER_SORTS = ["name", "cedula", "phone", "license_type", "license_expires_on", "base"] as const;
+
 export const driverListQuery = z.object({
   q: z.string().optional(),
   base: base.optional(),
   include_inactive: queryBool(),
+  sort: z.enum(DRIVER_SORTS).optional(),
+  dir: z.enum(["asc", "desc"]).default("asc"),
   ...pageQuery,
 });
 

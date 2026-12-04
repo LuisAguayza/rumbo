@@ -12,6 +12,8 @@ const localDateFormat = new Intl.DateTimeFormat("en-CA", {
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Ecuador está siempre a UTC−5, sin horario de verano: sus 00:00 son las 05:00 UTC.
+const LOCAL_OFFSET_MS = 5 * 60 * 60 * 1000;
 
 /** El instante actual. Los tests lo controlan con `vi.setSystemTime`. */
 export function utcNow(): Date {
@@ -31,6 +33,11 @@ export function toLocalDate(at: Date): string {
 /** Suma `n` días de calendario a una fecha YYYY-MM-DD (`n` puede ser negativo). */
 export function addDays(day: string, n: number): string {
   return new Date(dayToUtcMs(day) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** El instante en que empieza un día de Ecuador (sus 00:00), en UTC. */
+export function startOfLocalDay(day: string): Date {
+  return new Date(dayToUtcMs(day) + LOCAL_OFFSET_MS);
 }
 
 /** Días de calendario de `from` a `to`; negativo si `to` es anterior. */

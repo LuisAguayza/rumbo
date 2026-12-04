@@ -1,4 +1,4 @@
-import { and, asc, count, eq, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "../app.ts";
 import { FLEET_MANAGERS, requireRole, requireSession } from "../auth.ts";
@@ -6,7 +6,7 @@ import { localToday } from "../clock.ts";
 import { drivers } from "../db/schema.ts";
 import { matchesAny } from "../db/search.ts";
 import { validate } from "../errors.ts";
-import { driverCreate, driverListQuery, driverParam, driverUpdate } from "../schemas/drivers.ts";
+import { DRIVER_SORTS, driverCreate, driverListQuery, driverParam, driverUpdate } from "../schemas/drivers.ts";
 import { closeCurrentAssignment } from "../services/assignments.ts";
 import { driverOut, ensureUniqueCedula, getDriverOr404 } from "../services/drivers.ts";
 
@@ -29,7 +29,7 @@ export function driverRoutes(): Hono<AppEnv> {
       .select()
       .from(drivers)
       .where(where)
-      .orderBy(asc(drivers.last_name), asc(drivers.first_name), asc(drivers.id))
+      .orderBy(...driverOrder(query.sort, query.dir), asc(drivers.last_name), asc(drivers.first_name), asc(drivers.id))
       .limit(query.page_size)
       .offset((query.page - 1) * query.page_size)
       .all();
@@ -70,4 +70,18 @@ export function driverRoutes(): Hono<AppEnv> {
   });
 
   return routes;
+}
+
+/** El orden que pide la lista; el apellido desempata. */
+function driverOrder(sort: (typeof DRIVER_SORTS)[number] | undefined, dir: "asc" | "desc"): SQL[] {
+  const direction = dir === "asc" ? asc : desc;
+  switch (sort) {
+    case undefined:
+      return [];
+    case "name":
+      // Como se muestra: «Apellido, Nombre».
+      return [direction(drivers.last_name), direction(drivers.first_name)];
+    default:
+      return [direction(drivers[sort])];
+  }
 }

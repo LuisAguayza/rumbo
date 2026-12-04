@@ -1,7 +1,7 @@
 import { choose, ecuadorDate, expect, login, newCedula, test, uid } from "./helpers";
 
 // La fecha exacta se prueba en dates.spec.ts: aquí basta con que haya una.
-const DATE = String.raw`\d{2}/\d{2}/\d{4}`;
+const DATE = String.raw`\d{2} [a-z]{3} \d{4}`;
 
 test("creates a driver, assigns a vehicle and ends the assignment", async ({ page, fleet }) => {
   const vehicle = await fleet.vehicle();

@@ -278,6 +278,7 @@ test("the state has this shape", async ({ client, onDuty }) => {
       place: "Oña",
       detail: "Neblina densa",
       delay_minutes: 10,
+      incident_kind: "weather",
     })
   ).body;
 
@@ -304,6 +305,10 @@ test("the state has this shape", async ({ client, onDuty }) => {
         detail: "Neblina densa",
         delay_minutes: 10,
         occurred_at: shown.incidents[0].occurred_at,
+        incident_kind: "weather",
+        severity: "can_continue",
+        status: "pending",
+        source: "gps",
       },
     ],
   });
@@ -830,4 +835,97 @@ test("positions of recent trips are kept", async ({ client, db, onDuty }) => {
   await post(client, "/arrivals", { trip_id: second.id });
 
   expect(db.select().from(trip_positions).all()).toHaveLength(1);
+});
+
+describe("incidents from the gps", () => {
+  function incidentRow(db: Db, id: number) {
+    return db.select().from(trip_events).where(eq(trip_events.id, id)).get();
+  }
+
+  test("every event carries the vehicle of its trip", async ({ client, db, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id, "Azogues")).body;
+    await post(client, "/events", { trip_id: trip.id, kind: "passed", place: "Biblián" });
+    await post(client, "/arrivals", { trip_id: trip.id });
+
+    const rows = db.select({ kind: trip_events.kind, vehicle_id: trip_events.vehicle_id }).from(trip_events).all();
+    expect(rows).toEqual([
+      { kind: "departed", vehicle_id: vehicle.id },
+      { kind: "passed", vehicle_id: vehicle.id },
+      { kind: "arrived", vehicle_id: vehicle.id },
+    ]);
+  });
+
+  test("an incident is pending, from the gps, a road stop unless it says otherwise", async ({ client, db, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id)).body;
+    const plain = (await post(client, "/events", { trip_id: trip.id, kind: "incident", detail: "Parada" })).body;
+    const tire = (
+      await post(client, "/events", {
+        trip_id: trip.id,
+        kind: "incident",
+        detail: "Llanta ponchada",
+        incident_kind: "tire",
+        severity: "must_stop",
+      })
+    ).body;
+
+    expect(incidentRow(db, plain.id)).toMatchObject({
+      incident_kind: "long_stop",
+      severity: "can_continue",
+      status: "pending",
+      source: "gps",
+    });
+    expect(incidentRow(db, tire.id)).toMatchObject({ incident_kind: "tire", severity: "must_stop", status: "pending" });
+  });
+
+  test("other events have no incident fields", async ({ client, db, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id)).body;
+    const passed = (await post(client, "/events", { trip_id: trip.id, kind: "passed", place: "Cumbe" })).body;
+
+    expect(incidentRow(db, passed.id)).toMatchObject({
+      incident_kind: null,
+      severity: null,
+      status: null,
+      source: null,
+    });
+  });
+
+  test("clearing closes a road incident but leaves a mechanical one waiting", async ({ client, db, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id)).body;
+    const road = (await post(client, "/events", { trip_id: trip.id, kind: "incident", incident_kind: "weather" })).body;
+    const tire = (await post(client, "/events", { trip_id: trip.id, kind: "incident", incident_kind: "tire" })).body;
+
+    await post(client, "/events", { trip_id: trip.id, kind: "incident_cleared", incident_id: road.id });
+    await post(client, "/events", { trip_id: trip.id, kind: "incident_cleared", incident_id: tire.id });
+
+    expect(incidentRow(db, road.id)?.status).toBe("closed");
+    expect(incidentRow(db, tire.id)?.status).toBe("pending");
+    expect(incidentRow(db, tire.id)?.cleared_at).not.toBeNull();
+  });
+
+  test("arriving closes the road incidents and leaves the mechanical ones waiting", async ({ client, db, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id, "Azogues")).body;
+    const road = (await post(client, "/events", { trip_id: trip.id, kind: "incident", incident_kind: "roadworks" })).body;
+    const brakes = (
+      await post(client, "/events", { trip_id: trip.id, kind: "incident", incident_kind: "overheating" })
+    ).body;
+
+    await post(client, "/arrivals", { trip_id: trip.id });
+
+    expect(incidentRow(db, road.id)?.status).toBe("closed");
+    expect(incidentRow(db, brakes.id)?.status).toBe("pending");
+  });
+
+  test("an unknown incident kind is refused", async ({ client, onDuty }) => {
+    const { vehicle } = onDuty();
+    const trip = (await depart(client, vehicle.id)).body;
+
+    const res = await post(client, "/events", { trip_id: trip.id, kind: "incident", incident_kind: "meteor" });
+
+    expect(res.status).toBe(422);
+  });
 });

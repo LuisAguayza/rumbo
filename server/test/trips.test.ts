@@ -389,6 +389,121 @@ test("trips are paged", async ({ client, db, login, onDuty }) => {
   expect([beyond.items, beyond.total]).toEqual([[], 5]);
 });
 
+describe("the list of the Viajes screen", () => {
+  async function ids(client: Client, query: Record<string, string | number>): Promise<number[]> {
+    const res = await client.get("/api/trips", { query });
+    expect(res.status).toBe(200);
+    return res.body.items.map((t: { id: number }) => t.id);
+  }
+
+  test("searches plate, driver, client and cargo", async ({ client, db, login, onDuty }) => {
+    login();
+    const { vehicle: first, driver: firstDriver } = onDuty();
+    const { vehicle: second, driver: secondDriver } = onDuty({ plate: "XYZ-9876", cedula: "0102030405" });
+    const cement = addTrip(db, first, firstDriver, hoursFromNow(-48), hoursFromNow(-40), {
+      client: "Cementera del Cañar",
+      cargo: "Cemento en sacos",
+    });
+    const fruit = addTrip(db, second, secondDriver, hoursFromNow(-30), null, { client: "Frutícola Paute", cargo: "Frutas" });
+
+    expect(await ids(client, { q: "xyz" })).toEqual([fruit.id]);
+    expect(await ids(client, { q: "cementera" })).toEqual([cement.id]);
+    expect(await ids(client, { q: "sacos" })).toEqual([cement.id]);
+    expect(await ids(client, { q: firstDriver.first_name })).toEqual(
+      firstDriver.first_name === secondDriver.first_name ? [fruit.id, cement.id] : [cement.id],
+    );
+    expect(await ids(client, { q: "nadie así" })).toEqual([]);
+  });
+
+  test("counts open and closed with the other filters, not the status", async ({ client, db, login, onDuty }) => {
+    login();
+    const { vehicle: first, driver: firstDriver } = onDuty();
+    const { vehicle: second, driver: secondDriver } = onDuty({ plate: "XYZ-9876", cedula: "0102030405", base: "Guayaquil" });
+    addTrip(db, first, firstDriver, hoursFromNow(-48), hoursFromNow(-40));
+    addTrip(db, first, firstDriver, hoursFromNow(-2));
+    addTrip(db, second, secondDriver, hoursFromNow(-3));
+
+    const all = (await client.get("/api/trips", { query: { status: "open" } })).body;
+    const cuenca = (await client.get("/api/trips", { query: { base: "Cuenca" } })).body;
+
+    expect(all.counts).toEqual({ all: 3, open: 2, closed: 1 });
+    expect(all.total).toBe(2);
+    expect(cuenca.counts).toEqual({ all: 2, open: 1, closed: 1 });
+    expect(cuenca.items.map((t: { plate: string }) => t.plate)).toEqual(["ABC-1234", "ABC-1234"]);
+  });
+
+  test("filters by the ecuador day of departure", async ({ client, db, login, onDuty }) => {
+    login();
+    const { vehicle, driver } = onDuty();
+    // 23:30 del 1 de diciembre en Ecuador es el 2 en UTC.
+    const late = addTrip(db, vehicle, driver, new Date("2026-12-02T04:30:00Z"), new Date("2026-12-02T08:00:00Z"));
+    const next = addTrip(db, vehicle, driver, new Date("2026-12-02T12:00:00Z"), new Date("2026-12-02T15:00:00Z"));
+
+    expect(await ids(client, { from: "2026-12-01", to: "2026-12-01" })).toEqual([late.id]);
+    expect(await ids(client, { from: "2026-12-02" })).toEqual([next.id]);
+    expect(firstError(await client.get("/api/trips", { query: { from: "2026-12-03", to: "2026-12-01" } })).loc).toEqual([
+      "query",
+      "from",
+    ]);
+  });
+
+  test("sorts by any column, then newest first", async ({ client, db, login, onDuty }) => {
+    login();
+    const { vehicle: first, driver: firstDriver } = onDuty();
+    const { vehicle: second, driver: secondDriver } = onDuty({ plate: "AAA-1111", cedula: "0102030405" });
+    const heavy = addTrip(db, first, firstDriver, hoursFromNow(-48), hoursFromNow(-44), {
+      weight_kg: 9000,
+      end_km: 1300,
+      client: "Zeta",
+    });
+    const light = addTrip(db, second, secondDriver, hoursFromNow(-30), hoursFromNow(-28), {
+      weight_kg: 500,
+      end_km: 1040,
+      client: "Alfa",
+    });
+    const open = addTrip(db, first, firstDriver, hoursFromNow(-1), null, { weight_kg: 500, client: "Alfa" });
+
+    expect(await ids(client, {})).toEqual([open.id, light.id, heavy.id]);
+    expect(await ids(client, { sort: "departed_at", dir: "asc" })).toEqual([heavy.id, light.id, open.id]);
+    expect(await ids(client, { sort: "weight_kg", dir: "desc" })).toEqual([heavy.id, open.id, light.id]);
+    expect(await ids(client, { sort: "plate", dir: "asc" })).toEqual([light.id, open.id, heavy.id]);
+    expect(await ids(client, { sort: "client", dir: "asc" })).toEqual([open.id, light.id, heavy.id]);
+    expect(await ids(client, { sort: "distance_km", dir: "desc", status: "closed" })).toEqual([heavy.id, light.id]);
+    expect(firstError(await client.get("/api/trips", { query: { sort: "color" } })).loc).toEqual(["query", "sort"]);
+  });
+
+  test("a trip comes with its vehicle and incidents", async ({ client, db, login, onDuty }) => {
+    login(undefined, { role: "mechanic" });
+    const { vehicle, driver } = onDuty();
+    const trip = addTrip(db, vehicle, driver, hoursFromNow(-3), null, { client: "Hogar Austral" });
+    db.insert(trip_events)
+      .values({
+        trip_id: trip.id,
+        vehicle_id: vehicle.id,
+        kind: "incident",
+        occurred_at: hoursFromNow(-2),
+        place: "Molleturo",
+        detail: "Neblina",
+        incident_kind: "weather",
+        severity: "can_continue",
+        status: "pending",
+        source: "gps",
+      })
+      .run();
+
+    const res = await client.get(`/api/trips/${trip.id}`);
+    const missing = await client.get("/api/trips/9999");
+
+    expect(res.status).toBe(200);
+    expect([res.body.id, res.body.client, res.body.plate]).toEqual([trip.id, "Hogar Austral", vehicle.plate]);
+    expect(res.body.vehicle).toEqual({ make: vehicle.make, model: vehicle.model, type: vehicle.type, base: vehicle.base });
+    expect(res.body.incidents.map((i: { incident_kind: string; place: string }) => [i.incident_kind, i.place])).toEqual([
+      ["weather", "Molleturo"],
+    ]);
+    expect(missing.status).toBe(404);
+  });
+});
+
 test.for([
   [{ status: "lost" }, ["query", "status"]],
   [{ page: 0 }, ["query", "page"]],
@@ -530,7 +645,14 @@ test("closing a trip cannot wind the odometer back", async ({ client, db, login,
 test("closing a trip by hand clears its incidents", async ({ client, db, login, onDuty }) => {
   const { trip } = await openManual({ client, login, onDuty });
   db.insert(trip_events)
-    .values({ trip_id: trip.id, kind: "incident", place: "Oña", detail: "Derrumbe", delay_minutes: 20 })
+    .values({
+      trip_id: trip.id,
+      vehicle_id: trip.vehicle_id,
+      kind: "incident",
+      place: "Oña",
+      detail: "Derrumbe",
+      delay_minutes: 20,
+    })
     .run();
   const arrived = hoursFromNow(1 / 60);
 
@@ -569,9 +691,16 @@ describe("closing a trip by hand does what the gps arrival does (plan §8.18)", 
     const otherTrip = addTrip(db, other, otherDriver, hoursFromNow(-1));
     const earlier = hoursFromNow(-0.5);
     const values = [
-      { trip_id: otherTrip.id, kind: "incident" as const, place: "Girón", detail: "Neblina" },
-      { trip_id: trip.id, kind: "incident" as const, place: "Cumbe", detail: "Control", cleared_at: earlier },
-      { trip_id: trip.id, kind: "passed" as const, place: "Cumbe" },
+      { trip_id: otherTrip.id, vehicle_id: other.id, kind: "incident" as const, place: "Girón", detail: "Neblina" },
+      {
+        trip_id: trip.id,
+        vehicle_id: trip.vehicle_id,
+        kind: "incident" as const,
+        place: "Cumbe",
+        detail: "Control",
+        cleared_at: earlier,
+      },
+      { trip_id: trip.id, vehicle_id: trip.vehicle_id, kind: "passed" as const, place: "Cumbe" },
     ];
     db.insert(trip_events).values(values).run();
 

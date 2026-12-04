@@ -6,7 +6,16 @@
 import { and, asc, desc, eq, inArray, isNotNull, lt } from "drizzle-orm";
 import { localToday, utcNow } from "../clock.ts";
 import type { Db, Tx } from "../db/index.ts";
-import { trip_events, trip_positions, trips, vehicles, type EventKind } from "../db/schema.ts";
+import {
+  ROAD_INCIDENT_KINDS,
+  trip_events,
+  trip_positions,
+  trips,
+  vehicles,
+  type EventKind,
+  type IncidentKind,
+  type IncidentSeverity,
+} from "../db/schema.ts";
 import { fail } from "../errors.ts";
 import type { Rng } from "../random.ts";
 import { assignmentOn } from "./assignments.ts";
@@ -111,7 +120,15 @@ export type EventFields = {
   detail?: string;
   delayMinutes?: number | null;
   incidentId?: number | null;
+  // Solo para `incident`: qué pasó y cuán grave es. Por omisión, una parada de vía.
+  incidentKind?: IncidentKind;
+  severity?: IncidentSeverity;
 };
+
+/** Un incidente de vía solo demora: se cierra solo cuando se despeja. Uno mecánico espera una decisión. */
+export function isRoadIncident(kind: string | null): boolean {
+  return (ROAD_INCIDENT_KINDS as readonly string[]).includes(kind ?? "");
+}
 
 export function recordEvent(tx: Tx, trip: Trip, kind: EventKind, fields: EventFields = {}): TripEvent {
   const now = utcNow();
@@ -126,7 +143,10 @@ export function recordEvent(tx: Tx, trip: Trip, kind: EventKind, fields: EventFi
       fail(404, "Incidente no encontrado");
     }
     if (incident.cleared_at !== null) fail(409, "El incidente ya estaba despejado");
-    tx.update(trip_events).set({ cleared_at: now }).where(eq(trip_events.id, incident.id)).run();
+    tx.update(trip_events)
+      .set({ cleared_at: now, ...(isRoadIncident(incident.incident_kind) && incident.status === "pending" ? { status: "closed" as const } : {}) })
+      .where(eq(trip_events.id, incident.id))
+      .run();
     place ||= incident.place;
     detail ||= incident.detail;
   }
@@ -134,12 +154,21 @@ export function recordEvent(tx: Tx, trip: Trip, kind: EventKind, fields: EventFi
     .insert(trip_events)
     .values({
       trip_id: trip.id,
+      vehicle_id: trip.vehicle_id,
       kind,
       occurred_at: now,
       place,
       detail,
       // La demora solo cuenta en un incidente.
       delay_minutes: kind === "incident" ? (fields.delayMinutes ?? null) : null,
+      ...(kind === "incident"
+        ? {
+            incident_kind: fields.incidentKind ?? "long_stop",
+            severity: fields.severity ?? "can_continue",
+            status: "pending" as const,
+            source: "gps" as const,
+          }
+        : {}),
     })
     .returning()
     .get();

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INCIDENT_KINDS, INCIDENT_SEVERITIES } from "../db/schema.ts";
 import { CITIES } from "../services/trips.ts";
 import { dateTimeWithZone, int, intField } from "./common.ts";
 
@@ -25,6 +26,9 @@ export const eventIn = z.strictObject({
     .nullable()
     .default(null),
   incident_id: id.nullable().default(null),
+  // Solo en `incident`. Sin ellos, una parada de vía que no detiene al vehículo.
+  incident_kind: z.enum(INCIDENT_KINDS).optional(),
+  severity: z.enum(INCIDENT_SEVERITIES).optional(),
 });
 
 export const departureIn = z.strictObject({
