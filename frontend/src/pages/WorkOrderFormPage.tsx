@@ -90,12 +90,6 @@ export function WorkOrderFormPage() {
       ? { href: `/vehiculos/${shownVehicleId}/ordenes`, label: fromPlate ?? 'Vehículo' }
       : { href: '/ordenes', label: 'Órdenes de trabajo' }
 
-  function choosePlan(id: string) {
-    setPlanId(id)
-    const plan = plans.data?.find((p) => String(p.id) === id)
-    if (plan && !description) setDescription(plan.kind_label)
-  }
-
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     save.mutate()
@@ -135,7 +129,7 @@ export function WorkOrderFormPage() {
             required={false}
             value={shownPlanId}
             disabled={!shownVehicleId}
-            onChange={choosePlan}
+            onChange={setPlanId}
             options={[
               { value: '', label: 'Ninguno: reparación' },
               ...(plans.data?.map((plan) => ({ value: String(plan.id), label: plan.kind_label })) ?? []),

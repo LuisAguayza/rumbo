@@ -40,7 +40,7 @@ export function AttachmentsCard({ orderId }: { orderId: number }) {
     >
       <div className="space-y-3">
         <ErrorMessage error={add.error ?? remove.error ?? files.error} />
-        {files.data?.length === 0 && <Muted>Sin archivos. Suba una foto del trabajo o la orden del taller.</Muted>}
+        {files.data?.length === 0 && <Muted>Sin archivos</Muted>}
         <ul className="grid gap-3 sm:grid-cols-2">
           {files.data?.map((file) => (
             <li key={file.id} className="flex items-center gap-3 rounded-lg border border-kumo-line p-2">
